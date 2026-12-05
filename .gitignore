@@ -1,0 +1,62 @@
+# Java
+backend/target/
+backend/.idea/
+*.class
+
+# Python
+__pycache__/
+*.pyc
+python-profiler/venv/
+.pytest_cache/
+
+# React
+frontend/node_modules/
+frontend/dist/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python virtual environments
+venv/
+.venv/
+**/venv/
+**/.venv/
+
+# Node dependencies
+node_modules/
+**/node_modules/
+
+# Logs and test coverage
+*.log
+.coverage
+htmlcov/
+
+# Python build artifacts
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+
+# Profiling outputs
+*.prof
+*.pstats
+
+# Generated reports
+reports/*
+!reports/.gitkeep
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
