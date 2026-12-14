@@ -1,0 +1,128 @@
+﻿import pytest
+
+from backend.app.profiler.async_profiler.async_analyzer import AsyncAnalyzer
+
+
+class FakeTracker:
+    def __init__(self, records):
+        self.records = records
+
+    def get_all_tasks(self):
+        return [dict(record) for record in self.records]
+
+
+@pytest.fixture
+def sample_records():
+    return [
+        {
+            "task_id": "1",
+            "task_name": "task_one",
+            "session_id": "session_a",
+            "status": "completed",
+            "duration_ms": 120.0,
+        },
+        {
+            "task_id": "2",
+            "task_name": "task_two",
+            "session_id": "session_a",
+            "status": "running",
+            "duration_ms": None,
+        },
+        {
+            "task_id": "3",
+            "task_name": "task_three",
+            "session_id": "session_a",
+            "status": "waiting",
+            "duration_ms": None,
+        },
+        {
+            "task_id": "4",
+            "task_name": "task_four",
+            "session_id": "session_b",
+            "status": "failed",
+            "duration_ms": 1500.0,
+        },
+        {
+            "task_id": "5",
+            "task_name": "task_five",
+            "session_id": "session_b",
+            "status": "cancelled",
+            "duration_ms": 50.0,
+        },
+    ]
+
+
+def test_report_counts_task_statuses(sample_records):
+    analyzer = AsyncAnalyzer(FakeTracker(sample_records))
+
+    report = analyzer.generate_report()
+
+    assert report["total_tasks"] == 5
+    assert report["running_tasks"] == 1
+    assert report["waiting_tasks"] == 1
+    assert report["completed_tasks"] == 1
+    assert report["failed_tasks"] == 1
+    assert report["cancelled_tasks"] == 1
+
+
+def test_report_calculates_durations(sample_records):
+    analyzer = AsyncAnalyzer(FakeTracker(sample_records))
+
+    report = analyzer.generate_report()
+
+    assert report["average_duration_ms"] == 556.667
+    assert report["max_duration_ms"] == 1500.0
+
+
+def test_report_identifies_slow_tasks(sample_records):
+    analyzer = AsyncAnalyzer(
+        FakeTracker(sample_records),
+        slow_task_threshold_ms=1000,
+    )
+
+    report = analyzer.generate_report()
+
+    assert report["slow_task_count"] == 1
+    assert report["slow_tasks"][0]["task_name"] == "task_four"
+
+
+def test_report_filters_by_session(sample_records):
+    analyzer = AsyncAnalyzer(FakeTracker(sample_records))
+
+    report = analyzer.generate_report(session_id="session_a")
+
+    assert report["session_id"] == "session_a"
+    assert report["total_tasks"] == 3
+    assert report["completed_tasks"] == 1
+    assert report["failed_tasks"] == 0
+
+
+def test_empty_report():
+    analyzer = AsyncAnalyzer(FakeTracker([]))
+
+    report = analyzer.generate_report()
+
+    assert report["total_tasks"] == 0
+    assert report["average_duration_ms"] is None
+    assert report["max_duration_ms"] is None
+    assert report["slow_task_count"] == 0
+    assert report["slow_tasks"] == []
+
+
+def test_event_loop_metrics_are_included(sample_records):
+    analyzer = AsyncAnalyzer(FakeTracker(sample_records))
+    metrics = {
+        "sample_count": 3,
+        "average_delay_ms": 1.2,
+        "max_delay_ms": 2.1,
+        "delays_ms": [0.8, 1.2, 2.1],
+    }
+
+    report = analyzer.generate_report(event_loop_metrics=metrics)
+
+    assert report["event_loop_delay"] == metrics
+
+
+def test_invalid_slow_task_threshold(sample_records):
+    with pytest.raises(ValueError):
+        AsyncAnalyzer(FakeTracker(sample_records), slow_task_threshold_ms=-1)
