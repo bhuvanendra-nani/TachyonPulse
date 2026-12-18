@@ -6,6 +6,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
@@ -128,3 +130,35 @@ def test_double_stop_preserves_completed_result() -> None:
     assert second_result["status"] == "completed"
     assert second_result["duration_ms"] == first_result["duration_ms"]
     assert second_result["metrics"]["timestamp"] == first_result["metrics"]["timestamp"]
+
+
+def test_int_session_id_matches_pydantic_profiling_result_create_schema() -> None:
+    from app.schemas.profiling_result import ProfilingResultCreate
+
+    session_id = 101
+    start_profiling(session_id, {})
+    time.sleep(0.01)
+    stop_profiling(session_id)
+
+    result = get_results(session_id)
+    assert type(result["session_id"]) is int
+    assert result["session_id"] == 101
+    assert result["profiler_type"] == "thread_resource"
+    assert result["status"] == "completed"
+
+    validated = ProfilingResultCreate(**result)
+    assert validated.session_id == 101
+    assert validated.profiler_type == "thread_resource"
+    assert validated.status == "completed"
+    assert validated.duration_ms >= 0
+
+
+@pytest.mark.parametrize("bad_session_id", [True, False, None, "", "   "])
+def test_invalid_session_id_raises_value_error(bad_session_id: object) -> None:
+    collector = ResourceCollector()
+    with pytest.raises(ValueError):
+        collector.start_profiling(bad_session_id)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        collector.stop_profiling(bad_session_id)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        collector.get_results(bad_session_id)  # type: ignore[arg-type]

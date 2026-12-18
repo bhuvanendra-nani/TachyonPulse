@@ -15,6 +15,7 @@ SESSION_STATUS_RUNNING = "running"
 SESSION_STATUS_COMPLETED = "completed"
 SESSION_STATUS_FAILED = "failed"
 
+SessionId = int | str
 SessionStatus = Literal["pending", "running", "completed", "failed"]
 ResultStatus = Literal["completed", "failed"]
 
@@ -79,11 +80,22 @@ class ResourceMetrics(TypedDict):
 class ProfilerResult(TypedDict):
     """Common result envelope returned by get_results."""
 
-    session_id: str
+    session_id: SessionId
     profiler_type: str
     status: ResultStatus
     duration_ms: float
     metrics: ResourceMetrics
+
+
+def _validate_session_id(session_id: Any) -> SessionId:
+    """Validate that session_id is a non-bool int or a non-empty string."""
+    if isinstance(session_id, bool):
+        raise ValueError("session_id must be an int (not bool) or a non-empty string")
+    if isinstance(session_id, int):
+        return session_id
+    if isinstance(session_id, str) and session_id.strip():
+        return session_id
+    raise ValueError("session_id must be an int (not bool) or a non-empty string")
 
 
 def _empty_metrics() -> ResourceMetrics:
@@ -107,10 +119,12 @@ def _empty_metrics() -> ResourceMetrics:
     }
 
 
-def _build_failed_result(session_id: str, duration_ms: float = 0.0) -> ProfilerResult:
+def _build_failed_result(
+    session_id: SessionId, duration_ms: float = 0.0
+) -> ProfilerResult:
     """Build a failed ProfilerResult envelope matching the locked contract."""
     return {
-        "session_id": str(session_id),
+        "session_id": session_id,
         "profiler_type": PROFILER_TYPE,
         "status": SESSION_STATUS_FAILED,
         "duration_ms": round(float(duration_ms), 2),
@@ -125,20 +139,20 @@ class ResourceCollector:
         self._lock = threading.Lock()
         self._thread_monitor = ThreadMonitor()
         self._memory_monitor = MemoryMonitor()
-        self._sessions: dict[str, dict[str, Any]] = {}
+        self._sessions: dict[SessionId, dict[str, Any]] = {}
 
-    def get_session_status(self, session_id: str) -> str | None:
+    def get_session_status(self, session_id: SessionId) -> str | None:
         """Return the internal lifecycle status for a session, if known."""
+        _validate_session_id(session_id)
         with self._lock:
             session = self._sessions.get(session_id)
             return session["status"] if session is not None else None
 
     def start_profiling(
-        self, session_id: str, config: dict[str, Any] | None = None
+        self, session_id: SessionId, config: dict[str, Any] | None = None
     ) -> None:
         """Start monitoring for a profiling session."""
-        if not isinstance(session_id, str) or not session_id.strip():
-            raise ValueError("session_id must be a non-empty string")
+        _validate_session_id(session_id)
 
         with self._lock:
             session: dict[str, Any] = {
@@ -161,10 +175,9 @@ class ResourceCollector:
                 session["status"] = SESSION_STATUS_FAILED
                 session["result"] = _build_failed_result(session_id)
 
-    def stop_profiling(self, session_id: str) -> None:
+    def stop_profiling(self, session_id: SessionId) -> None:
         """Stop monitoring for a profiling session and capture its result snapshot."""
-        if not isinstance(session_id, str) or not session_id.strip():
-            return
+        _validate_session_id(session_id)
 
         with self._lock:
             session = self._sessions.get(session_id)
@@ -209,10 +222,9 @@ class ResourceCollector:
                 session["result"] = _build_failed_result(session_id, duration_ms)
                 session["status"] = SESSION_STATUS_FAILED
 
-    def get_results(self, session_id: str) -> dict[str, Any]:
+    def get_results(self, session_id: SessionId) -> dict[str, Any]:
         """Return the JSON-serializable result envelope for a session."""
-        if not isinstance(session_id, str) or not session_id.strip():
-            return dict(_build_failed_result(str(session_id)))
+        _validate_session_id(session_id)
 
         with self._lock:
             session = self._sessions.get(session_id)
@@ -224,16 +236,18 @@ class ResourceCollector:
 _default_collector = ResourceCollector()
 
 
-def start_profiling(session_id: str, config: dict[str, Any] | None = None) -> None:
+def start_profiling(
+    session_id: SessionId, config: dict[str, Any] | None = None
+) -> None:
     """Start monitoring using the default ResourceCollector instance."""
     _default_collector.start_profiling(session_id, config)
 
 
-def stop_profiling(session_id: str) -> None:
+def stop_profiling(session_id: SessionId) -> None:
     """Stop monitoring using the default ResourceCollector instance."""
     _default_collector.stop_profiling(session_id)
 
 
-def get_results(session_id: str) -> dict[str, Any]:
+def get_results(session_id: SessionId) -> dict[str, Any]:
     """Return results using the default ResourceCollector instance."""
     return _default_collector.get_results(session_id)
