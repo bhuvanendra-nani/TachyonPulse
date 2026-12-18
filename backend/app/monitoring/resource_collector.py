@@ -1,6 +1,12 @@
 """Coordinator and schema definitions for thread, CPU, and memory monitoring."""
 
+import threading
+import time
 from typing import Any, Literal, TypedDict
+
+from app.monitoring.cpu_monitor import CPUMonitor
+from app.monitoring.memory_monitor import MemoryMonitor
+from app.monitoring.thread_monitor import ThreadMonitor
 
 PROFILER_TYPE = "thread_resource"
 
@@ -80,17 +86,154 @@ class ProfilerResult(TypedDict):
     metrics: ResourceMetrics
 
 
+def _empty_metrics() -> ResourceMetrics:
+    """Return a zeroed, schema-compliant metrics snapshot for failed sessions."""
+    return {
+        "timestamp": time.time(),
+        "threads": {
+            "active_thread_count": 0,
+            "total_threads": 0,
+            "threads": [],
+        },
+        "cpu": {
+            "process_cpu_percent": 0.0,
+            "raw_cpu_percent": 0.0,
+        },
+        "memory": {
+            "rss_bytes": 0,
+            "vms_bytes": 0,
+            "memory_percent": 0.0,
+        },
+    }
+
+
+def _build_failed_result(session_id: str, duration_ms: float = 0.0) -> ProfilerResult:
+    """Build a failed ProfilerResult envelope matching the locked contract."""
+    return {
+        "session_id": str(session_id),
+        "profiler_type": PROFILER_TYPE,
+        "status": SESSION_STATUS_FAILED,
+        "duration_ms": round(float(duration_ms), 2),
+        "metrics": _empty_metrics(),
+    }
+
+
 class ResourceCollector:
-    """Aggregates thread and system resource metrics into a unified report."""
+    """Aggregates thread and system resource metrics across profiling sessions."""
 
-    def start(self, session_id: str) -> None:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._thread_monitor = ThreadMonitor()
+        self._memory_monitor = MemoryMonitor()
+        self._sessions: dict[str, dict[str, Any]] = {}
+
+    def get_session_status(self, session_id: str) -> str | None:
+        """Return the internal lifecycle status for a session, if known."""
+        with self._lock:
+            session = self._sessions.get(session_id)
+            return session["status"] if session is not None else None
+
+    def start_profiling(
+        self, session_id: str, config: dict[str, Any] | None = None
+    ) -> None:
         """Start monitoring for a profiling session."""
-        raise NotImplementedError
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise ValueError("session_id must be a non-empty string")
 
-    def stop(self) -> None:
-        """Stop monitoring for the active session."""
-        raise NotImplementedError
+        with self._lock:
+            session: dict[str, Any] = {
+                "status": SESSION_STATUS_PENDING,
+                "config": dict(config) if config is not None else {},
+                "start_perf": None,
+                "duration_ms": 0.0,
+                "cpu_monitor": None,
+                "result": None,
+            }
+            self._sessions[session_id] = session
 
-    def collect(self) -> dict[str, Any]:
-        """Return a combined JSON-serializable metrics snapshot."""
-        raise NotImplementedError
+            try:
+                cpu_monitor = CPUMonitor()
+                cpu_monitor.start()
+                session["cpu_monitor"] = cpu_monitor
+                session["start_perf"] = time.perf_counter()
+                session["status"] = SESSION_STATUS_RUNNING
+            except Exception:
+                session["status"] = SESSION_STATUS_FAILED
+                session["result"] = _build_failed_result(session_id)
+
+    def stop_profiling(self, session_id: str) -> None:
+        """Stop monitoring for a profiling session and capture its result snapshot."""
+        if not isinstance(session_id, str) or not session_id.strip():
+            return
+
+        with self._lock:
+            session = self._sessions.get(session_id)
+            if session is None:
+                self._sessions[session_id] = {
+                    "status": SESSION_STATUS_FAILED,
+                    "config": {},
+                    "start_perf": None,
+                    "duration_ms": 0.0,
+                    "cpu_monitor": None,
+                    "result": _build_failed_result(session_id),
+                }
+                return
+
+            if session["status"] != SESSION_STATUS_RUNNING:
+                # Ignore double-stop on completed/failed sessions; preserve existing result.
+                return
+
+            start_perf: float = session["start_perf"]
+            duration_ms = round((time.perf_counter() - start_perf) * 1000.0, 2)
+            cpu_monitor: CPUMonitor = session["cpu_monitor"]
+
+            try:
+                metrics: ResourceMetrics = {
+                    "timestamp": time.time(),
+                    "threads": self._thread_monitor.collect(),  # type: ignore[typeddict-item]
+                    "cpu": cpu_monitor.collect(),  # type: ignore[typeddict-item]
+                    "memory": self._memory_monitor.collect(),  # type: ignore[typeddict-item]
+                }
+                result: ProfilerResult = {
+                    "session_id": session_id,
+                    "profiler_type": PROFILER_TYPE,
+                    "status": SESSION_STATUS_COMPLETED,
+                    "duration_ms": duration_ms,
+                    "metrics": metrics,
+                }
+                session["duration_ms"] = duration_ms
+                session["result"] = result
+                session["status"] = SESSION_STATUS_COMPLETED
+            except Exception:
+                session["duration_ms"] = duration_ms
+                session["result"] = _build_failed_result(session_id, duration_ms)
+                session["status"] = SESSION_STATUS_FAILED
+
+    def get_results(self, session_id: str) -> dict[str, Any]:
+        """Return the JSON-serializable result envelope for a session."""
+        if not isinstance(session_id, str) or not session_id.strip():
+            return dict(_build_failed_result(str(session_id)))
+
+        with self._lock:
+            session = self._sessions.get(session_id)
+            if session is None or session["result"] is None:
+                return dict(_build_failed_result(session_id))
+            return dict(session["result"])
+
+
+_default_collector = ResourceCollector()
+
+
+def start_profiling(session_id: str, config: dict[str, Any] | None = None) -> None:
+    """Start monitoring using the default ResourceCollector instance."""
+    _default_collector.start_profiling(session_id, config)
+
+
+def stop_profiling(session_id: str) -> None:
+    """Stop monitoring using the default ResourceCollector instance."""
+    _default_collector.stop_profiling(session_id)
+
+
+def get_results(session_id: str) -> dict[str, Any]:
+    """Return results using the default ResourceCollector instance."""
+    return _default_collector.get_results(session_id)
