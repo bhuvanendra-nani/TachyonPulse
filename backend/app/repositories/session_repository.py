@@ -1,0 +1,31 @@
+
+from sqlalchemy.orm import Session
+
+from app.models.session import ProfilingSession
+from app.schemas.session import SessionCreate
+
+
+def create_session(db: Session, session_data: SessionCreate):
+    new_session = ProfilingSession(
+        project_name=session_data.project_name,
+        profiling_type=session_data.profiling_type,
+        status="pending"
+    )
+
+    db.add(new_session)
+    db.commit()
+    db.refresh(new_session)
+
+    return new_session
+
+
+def get_all_sessions(db: Session):
+    return db.query(ProfilingSession).order_by(
+        ProfilingSession.id.desc()
+    ).all()
+
+
+def get_session_by_id(db: Session, session_id: int):
+    return db.query(ProfilingSession).filter(
+        ProfilingSession.id == session_id
+    ).first()
