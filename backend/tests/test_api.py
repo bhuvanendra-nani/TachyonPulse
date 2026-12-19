@@ -1,6 +1,6 @@
 
 import pytest
-
+from app.profiler.runtime import profiler_registry
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -11,7 +11,7 @@ from app.database.connection import Base, get_db
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -34,6 +34,7 @@ def client():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    monkeypatch.setattr(profiler_registry, "_profilers", {})
 
     with TestClient(app) as test_client:
         yield test_client
@@ -113,3 +114,103 @@ def test_result_for_missing_session(client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Profiling session not found"
+
+
+def test_start_session_with_unregistered_profiler(client):
+    session_response = client.post(
+        "/api/sessions",
+        json={
+            "project_name": "Test Project",
+            "profiling_type": "function"
+        }
+    )
+
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/sessions/{session_id}/start",
+        json={"config": {}}
+    )
+
+    assert response.status_code == 503
+    assert "not available" in response.json()["detail"]
+
+
+def test_start_nonexistent_session(client):
+    response = client.post(
+        "/api/sessions/999/start",
+        json={"config": {}}
+    )
+
+    assert response.status_code == 404
+
+
+def test_stop_nonexistent_session(client):
+    response = client.post(
+        "/api/sessions/999/stop"
+    )
+
+    assert response.status_code == 404
+
+
+def test_complete_profiling_api_lifecycle(client):
+
+    class DummyProfiler:
+        def start_profiling(self, session_id, config):
+            self.started = True
+
+        def stop_profiling(self, session_id):
+            self.stopped = True
+
+        def get_results(self, session_id):
+            return {
+                "duration_ms": 150.5,
+                "function_calls": 100
+            }
+
+    profiler_registry.register("function", DummyProfiler())
+
+    # 1. Create session
+    create_response = client.post(
+        "/api/sessions",
+        json={
+            "project_name": "Integration Test",
+            "profiling_type": "function"
+        }
+    )
+
+    assert create_response.status_code == 200
+    session_id = create_response.json()["id"]
+    assert create_response.json()["status"] == "pending"
+
+    # 2. Start profiling
+    start_response = client.post(
+        f"/api/sessions/{session_id}/start",
+        json={"config": {}}
+    )
+
+    assert start_response.status_code == 200
+    assert start_response.json()["status"] == "running"
+
+    # 3. Stop profiling
+    stop_response = client.post(
+        f"/api/sessions/{session_id}/stop"
+    )
+
+    assert stop_response.status_code == 200
+    assert stop_response.json()["status"] == "completed"
+
+    # 4. Verify saved results
+    results_response = client.get(
+        f"/api/sessions/{session_id}/results"
+    )
+
+    assert results_response.status_code == 200
+    assert len(results_response.json()) == 1
+
+    result = results_response.json()[0]
+
+    assert result["session_id"] == session_id
+    assert result["profiler_type"] == "function"
+    assert result["duration_ms"] == 150.5
+    assert result["metrics"]["function_calls"] == 100

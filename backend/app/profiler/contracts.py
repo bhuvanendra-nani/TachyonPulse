@@ -1,4 +1,5 @@
 
+from collections.abc import Awaitable
 from typing import Any, Protocol
 
 
@@ -14,7 +15,7 @@ class Profiler(Protocol):
     def stop_profiling(
         self,
         session_id: int
-    ) -> None:
+    ) -> None | Awaitable[None]:
         ...
 
     def get_results(

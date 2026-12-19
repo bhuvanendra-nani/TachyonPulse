@@ -17,3 +17,7 @@ class SessionResponse(BaseModel):
     ended_at: datetime | None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SessionStartRequest(BaseModel):
+    config: dict = Field(default_factory=dict)

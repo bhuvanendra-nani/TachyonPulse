@@ -1,3 +1,11 @@
+from app.schemas.session import SessionStartRequest
+from app.profiler.runtime import session_service
+
+from app.services.session_service import (
+    SessionNotFoundError,
+    SessionConflictError,
+    ProfilerUnavailableError
+)
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -56,6 +64,39 @@ def get_profiling_session(
         )
 
     return session
+
+@router.post("/sessions/{session_id}/start", response_model=SessionResponse)
+async def start_profiling_session(
+    session_id: int,
+    request: SessionStartRequest,
+    db: Session = Depends(get_db)
+):
+    try:
+        return await session_service.start_session(
+            db, session_id, request.config
+        )
+    except SessionNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except SessionConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ProfilerUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error))
+
+
+@router.post("/sessions/{session_id}/stop", response_model=SessionResponse)
+async def stop_profiling_session(
+    session_id: int,
+    db: Session = Depends(get_db)
+):
+    try:
+        return await session_service.stop_session(db, session_id)
+    except SessionNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except SessionConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ProfilerUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error))
+
 @router.post("/results", response_model=ProfilingResultResponse)
 def create_profiling_result(
     result_data: ProfilingResultCreate,
