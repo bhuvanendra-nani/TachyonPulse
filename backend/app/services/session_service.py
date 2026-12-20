@@ -91,16 +91,18 @@ class SessionService:
             if inspect.isawaitable(stop_result):
                 await stop_result
 
-            metrics = profiler.get_results(session_id)
+            profiler_result = profiler.get_results(session_id)
+
+            if profiler_result.get("status") != "completed":
+                raise RuntimeError("Profiler did not complete successfully")
 
             result_data = ProfilingResultCreate(
-                session_id=session_id,
-                profiler_type=session.profiling_type,
-                status="completed",
-                duration_ms=float(metrics.get("duration_ms", 0)),
-                metrics=metrics
+              session_id=session_id,
+              profiler_type=session.profiling_type,
+              status="completed",
+              duration_ms=float(profiler_result.get("duration_ms", 0)),
+              metrics=profiler_result.get("metrics", {})
             )
-
             profiling_result_service.save_profiling_result(
                 db, result_data
             )

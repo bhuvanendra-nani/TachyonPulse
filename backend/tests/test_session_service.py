@@ -13,7 +13,6 @@ from app.services.session_service import SessionService
 
 
 class SyncDummyProfiler:
-
     def start_profiling(self, session_id, config):
         pass
 
@@ -22,13 +21,15 @@ class SyncDummyProfiler:
 
     def get_results(self, session_id):
         return {
+            "session_id": session_id,
+            "profiler_type": "function",
+            "status": "completed",
             "duration_ms": 125.5,
-            "function_calls": 100
+            "metrics": {"function_calls": 100}
         }
 
 
 class AsyncDummyProfiler:
-
     def start_profiling(self, session_id, config):
         pass
 
@@ -37,8 +38,11 @@ class AsyncDummyProfiler:
 
     def get_results(self, session_id):
         return {
+            "session_id": session_id,
+            "profiler_type": "async",
+            "status": "completed",
             "duration_ms": 200,
-            "task_count": 10
+            "metrics": {"task_count": 10}
         }
 
 

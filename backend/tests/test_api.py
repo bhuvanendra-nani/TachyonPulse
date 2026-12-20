@@ -164,9 +164,14 @@ def test_complete_profiling_api_lifecycle(client):
 
         def get_results(self, session_id):
             return {
-                "duration_ms": 150.5,
-                "function_calls": 100
-            }
+              "session_id": session_id,
+              "profiler_type": "function",
+              "status": "completed",
+    "duration_ms": 150.5,
+    "metrics": {
+        "function_calls": 100
+    }
+}
 
     profiler_registry.register("function", DummyProfiler())
 
