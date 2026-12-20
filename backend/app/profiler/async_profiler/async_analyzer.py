@@ -1,5 +1,7 @@
 ﻿"""Analyze asyncio task records and generate performance reports."""
 
+import math
+
 
 class AsyncAnalyzer:
     """Summarize task lifecycle, execution duration, and slow tasks."""
@@ -8,9 +10,12 @@ class AsyncAnalyzer:
         if (
             not isinstance(slow_task_threshold_ms, (int, float))
             or isinstance(slow_task_threshold_ms, bool)
+            or not math.isfinite(slow_task_threshold_ms)
             or slow_task_threshold_ms < 0
         ):
-            raise ValueError("slow_task_threshold_ms must be a non-negative number")
+            raise ValueError(
+                "slow_task_threshold_ms must be a finite non-negative number"
+            )
 
         self.tracker = tracker
         self.slow_task_threshold_ms = slow_task_threshold_ms
@@ -52,13 +57,16 @@ class AsyncAnalyzer:
             record for record in records
             if isinstance(record.get("duration_ms"), (int, float))
             and not isinstance(record.get("duration_ms"), bool)
+            and math.isfinite(record["duration_ms"])
             and record["duration_ms"] >= 0
         ]
 
         durations = [record["duration_ms"] for record in measured_records]
 
         if durations:
-            report["average_duration_ms"] = round(sum(durations) / len(durations), 3)
+            report["average_duration_ms"] = round(
+                sum(durations) / len(durations), 3
+            )
             report["max_duration_ms"] = round(max(durations), 3)
 
         slow_tasks = [

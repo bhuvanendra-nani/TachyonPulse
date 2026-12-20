@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import pytest
 
 from backend.app.profiler.async_profiler.task_tracker import TaskTracker
@@ -27,6 +27,8 @@ async def test_complete_async_profiler_workflow():
     )
 
     try:
+        collector.register_task(task, session_id="integration_session")
+
         collected = collector.collect_tasks(
             session_id="integration_session"
         )
@@ -46,7 +48,6 @@ async def test_complete_async_profiler_workflow():
 
         assert result == "completed"
 
-        # Allow the task completion callback to update its record.
         await asyncio.sleep(0)
 
         tracked = tracker.get_task(task_id)
@@ -88,3 +89,39 @@ async def test_profiler_collects_event_loop_metrics():
     assert len(metrics["delays_ms"]) == 3
     assert metrics["average_delay_ms"] >= 0
     assert metrics["max_delay_ms"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_sessions_do_not_mix_tasks():
+    tracker = TaskTracker()
+    collector = AsyncCollector(tracker)
+
+    first_event = asyncio.Event()
+    second_event = asyncio.Event()
+
+    async def wait_for_event(event):
+        await event.wait()
+
+    first_task = asyncio.create_task(
+        wait_for_event(first_event),
+        name="session_a_task",
+    )
+    second_task = asyncio.create_task(
+        wait_for_event(second_event),
+        name="session_b_task",
+    )
+
+    try:
+        collector.register_task(first_task, session_id="session_a")
+        collector.register_task(second_task, session_id="session_b")
+
+        session_a_records = collector.collect_tasks("session_a")
+        session_b_records = collector.collect_tasks("session_b")
+
+        assert [r["task_name"] for r in session_a_records] == ["session_a_task"]
+        assert [r["task_name"] for r in session_b_records] == ["session_b_task"]
+
+    finally:
+        first_event.set()
+        second_event.set()
+        await asyncio.gather(first_task, second_task)

@@ -126,3 +126,14 @@ def test_event_loop_metrics_are_included(sample_records):
 def test_invalid_slow_task_threshold(sample_records):
     with pytest.raises(ValueError):
         AsyncAnalyzer(FakeTracker(sample_records), slow_task_threshold_ms=-1)
+
+@pytest.mark.parametrize(
+    "threshold",
+    [float("nan"), float("inf"), float("-inf"), True, "100"],
+)
+def test_invalid_slow_task_threshold_values(sample_records, threshold):
+    with pytest.raises(ValueError):
+        AsyncAnalyzer(
+            FakeTracker(sample_records),
+            slow_task_threshold_ms=threshold,
+        )
