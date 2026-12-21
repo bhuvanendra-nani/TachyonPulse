@@ -1,8 +1,224 @@
 
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Activity, Clock, Layers } from 'lucide-react'
+import {
+  ArrowLeft,
+  Activity,
+  Clock,
+  Layers,
+  Cpu,
+  Database,
+  Gauge,
+  CheckCircle2,
+  AlertCircle,
+  Code2,
+  Zap,
+  ChevronDown,
+  FileText,
+} from 'lucide-react'
+
 import { getSessionById, getSessionResults } from '../services/api'
+import './SessionDetails.css'
+
+const formatDate = (value) => {
+  if (!value) return '—'
+
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
+}
+
+const formatBytes = (value) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  if (value < 1024) return `${value} B`
+  if (value < 1024 ** 2) return `${(value / 1024).toFixed(2)} KB`
+  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(2)} MB`
+  return `${(value / 1024 ** 3).toFixed(2)} GB`
+}
+
+const formatLabel = (key) =>
+  key
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+
+
+const formatValue = (key, value) => {
+  if (value === null || value === undefined) return '—'
+
+  if (typeof value === 'number') {
+    if (/percent|percentage/i.test(key)) {
+      return `${value.toFixed(3)}%`
+    }
+
+    if (/(rss|vms|memory|bytes)/i.test(key)) {
+      return formatBytes(value)
+    }
+
+    return Number.isInteger(value)
+      ? value.toLocaleString()
+      : value.toFixed(3)
+  }
+
+  if (typeof value === 'boolean') {
+    return value ? 'Yes' : 'No'
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      if (item && typeof item === 'object') {
+        return Object.entries(item)
+          .map(([name, val]) => `${formatLabel(name)}: ${val}`)
+          .join(' | ')
+      }
+      return String(item)
+    }).join('\n')
+  }
+
+  if (typeof value === 'object') {
+    return JSON.stringify(value)
+  }
+
+  return String(value)
+}
+
+const findMetric = (metrics, possibleKeys) => {
+  for (const key of possibleKeys) {
+    const value = metrics?.[key]
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+  }
+  return null
+}
+
+
+const getMetricCards = (result) => {
+  const metrics = result?.metrics || {}
+  const profilerType = result?.profiler_type
+
+  if (profilerType === 'thread_resource') {
+    const cpu = metrics.cpu || {}
+    const memory = metrics.memory || {}
+    const threads = metrics.threads || {}
+
+    const cpuUsage =
+      cpu.process_cpu_percent ??
+      cpu.raw_cpu_percent ??
+      metrics.process_cpu_percent ??
+      metrics.cpu_percent
+
+    const memoryRss =
+      memory.rss_bytes ??
+      metrics.rss_bytes ??
+      memory.memory_rss
+
+    const totalThreads =
+      threads.total_threads ??
+      metrics.total_threads
+
+    const activeThreads =
+      threads.active_thread_count ??
+      metrics.active_thread_count
+
+    return [
+      {
+        label: 'CPU Usage',
+        value: typeof cpuUsage === 'number' ? `${cpuUsage.toFixed(3)}%` : '—',
+        icon: Cpu,
+      },
+      {
+        label: 'Memory RSS',
+        value: typeof memoryRss === 'number' ? formatBytes(memoryRss) : '—',
+        icon: Database,
+      },
+      {
+        label: 'Total Threads',
+        value: totalThreads ?? '—',
+        icon: Layers,
+      },
+      {
+        label: 'Active Threads',
+        value: activeThreads ?? '—',
+        icon: Activity,
+      },
+    ]
+  }
+
+  if (profilerType === 'async') {
+    const delay = metrics.event_loop_delay || {}
+
+    return [
+      { label: 'Total Tasks', value: metrics.total_tasks ?? '—', icon: Layers },
+      { label: 'Completed Tasks', value: metrics.completed_tasks ?? '—', icon: CheckCircle2 },
+      { label: 'Failed Tasks', value: metrics.failed_tasks ?? '—', icon: AlertCircle },
+      {
+        label: 'Average Event Loop Delay',
+        value:
+          typeof delay.average_delay_ms === 'number'
+            ? `${delay.average_delay_ms.toFixed(3)} ms`
+            : '—',
+        icon: Zap,
+      },
+    ]
+  }
+
+  if (profilerType === 'function') {
+    const calls = findMetric(metrics, [
+      'function_calls',
+      'total_calls',
+      'total_function_calls',
+    ])
+
+    const executionTime = findMetric(metrics, [
+      'total_time_ms',
+      'execution_time_ms',
+      'total_execution_time_ms',
+    ])
+
+    return [
+      { label: 'Function Calls', value: calls ?? '—', icon: Code2 },
+      {
+        label: 'Execution Time',
+        value: executionTime === null ? '—' : `${executionTime.toFixed(3)} ms`,
+        icon: Clock,
+      },
+    ]
+  }
+
+  return []
+}
+
+
+function MetricValue({ metricKey, value }) {
+  if (value === null || value === undefined) return <span>—</span>
+
+  if (Array.isArray(value)) {
+    return (
+      <div className="metric-nested">
+        {value.length === 0 ? 'No records' : value.map((item, index) => (
+          <pre key={index}>{JSON.stringify(item, null, 2)}</pre>
+        ))}
+      </div>
+    )
+  }
+
+  if (typeof value === 'object') {
+    return (
+      <div className="metric-nested">
+        {Object.entries(value).map(([key, nestedValue]) => (
+          <div className="nested-metric" key={key}>
+            <span>{formatLabel(key)}</span>
+            <strong>
+              {typeof nestedValue === 'object'
+                ? JSON.stringify(nestedValue)
+                : formatValue(key, nestedValue)}
+            </strong>
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  return <span>{formatValue(metricKey, value)}</span>
+}
 
 function SessionDetails() {
   const { sessionId } = useParams()
@@ -14,6 +230,8 @@ function SessionDetails() {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    let cancelled = false
+
     const loadDetails = async () => {
       try {
         setLoading(true)
@@ -21,114 +239,233 @@ function SessionDetails() {
 
         const [sessionData, resultsData] = await Promise.all([
           getSessionById(sessionId),
-          getSessionResults(sessionId)
+          getSessionResults(sessionId),
         ])
 
+        if (cancelled) return
+
         setSession(sessionData)
-        setResults(Array.isArray(resultsData) ? resultsData : [])
-      } catch (err) {
-        setError(
-          err.response?.data?.detail || 'Failed to load session details.'
+        setResults(
+          Array.isArray(resultsData)
+            ? resultsData
+            : Array.isArray(resultsData?.results)
+              ? resultsData.results
+              : []
         )
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err.response?.data?.detail || 'Failed to load session details.'
+          )
+        }
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
 
     loadDetails()
+
+    return () => {
+      cancelled = true
+    }
   }, [sessionId])
 
   if (loading) {
-    return <p className="empty-message">Loading session details...</p>
+    return (
+      <div className="session-details-page">
+        <p className="session-details-message">Loading session details...</p>
+      </div>
+    )
   }
 
   if (error) {
-    return <p className="error-message">{error}</p>
+    return (
+      <div className="session-details-page">
+        <p className="session-details-error">{error}</p>
+        <button className="session-details-back" onClick={() => navigate('/sessions')}>
+          <ArrowLeft size={17} />
+          Back to Sessions
+        </button>
+      </div>
+    )
   }
 
   if (!session) {
-    return <p className="empty-message">Session not found.</p>
+    return (
+      <div className="session-details-page">
+        <p className="session-details-message">Session not found.</p>
+        <button className="session-details-back" onClick={() => navigate('/sessions')}>
+          <ArrowLeft size={17} />
+          Back to Sessions
+        </button>
+      </div>
+    )
   }
 
+  const latestResult = results[0]
+  const metricCards = latestResult ? getMetricCards(latestResult) : []
+
   return (
-    <div className="sessions-page">
-      <button className="back-button" onClick={() => navigate('/sessions')}>
+    <div className="session-details-page">
+      <button className="session-details-back" onClick={() => navigate('/sessions')}>
         <ArrowLeft size={17} />
         Back to Sessions
       </button>
 
-      <div className="page-heading">
+      <header className="session-details-heading">
         <div>
+          <span className="session-details-eyebrow">PROFILING SESSION</span>
           <h1>Session #{session.id}</h1>
           <p>{session.project_name}</p>
         </div>
 
-        <span className={`session-status ${session.status}`}>
+        <span className={`session-details-status ${session.status}`}>
           {session.status}
         </span>
-      </div>
+      </header>
 
-      <section className="details-grid">
-        <article className="dashboard-panel">
-          <Layers size={23} />
-          <p>Profiler Type</p>
-          <h3>{session.profiling_type}</h3>
+      <section className="session-details-info">
+        <article className="session-info-card">
+          <Layers size={21} />
+          <div>
+            <span>Profiler Type</span>
+            <strong>{session.profiling_type || '—'}</strong>
+          </div>
         </article>
 
-        <article className="dashboard-panel">
-          <Activity size={23} />
-          <p>Session Status</p>
-          <h3>{session.status}</h3>
+        <article className="session-info-card">
+          <Activity size={21} />
+          <div>
+            <span>Session Status</span>
+            <strong>{session.status || '—'}</strong>
+          </div>
         </article>
 
-        <article className="dashboard-panel">
-          <Clock size={23} />
-          <p>Started At</p>
-          <h3>
-            {session.started_at
-              ? new Date(session.started_at).toLocaleString()
-              : '—'}
-          </h3>
+        <article className="session-info-card">
+          <Clock size={21} />
+          <div>
+            <span>Started At</span>
+            <strong>{formatDate(session.started_at)}</strong>
+          </div>
+        </article>
+
+        <article className="session-info-card">
+          <Clock size={21} />
+          <div>
+            <span>Ended At</span>
+            <strong>{formatDate(session.ended_at)}</strong>
+          </div>
         </article>
       </section>
 
-      <section className="dashboard-panel results-panel">
-        <h2 className="panel-title">Profiling Results</h2>
+      <section className="session-details-section">
+        <div className="session-section-heading">
+          <div>
+            <span className="session-details-eyebrow">PERFORMANCE OVERVIEW</span>
+            <h2>Profiler Metrics</h2>
+          </div>
+          {latestResult && (
+            <span className="session-result-type">
+              {latestResult.profiler_type}
+            </span>
+          )}
+        </div>
+
+        {metricCards.length > 0 ? (
+          <div className="session-metric-grid">
+            {metricCards.map((metric) => {
+              const Icon = metric.icon
+
+              return (
+                <article className="session-metric-card" key={metric.label}>
+                  <div className="session-metric-icon">
+                    <Icon size={21} />
+                  </div>
+                  <span>{metric.label}</span>
+                  <strong>{metric.value}</strong>
+                </article>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="session-details-empty">
+            <Gauge size={25} />
+            <p>
+              {results.length === 0
+                ? 'Metrics will appear after profiling results are available.'
+                : 'No supported overview metrics found for this profiler yet.'}
+            </p>
+          </div>
+        )}
+      </section>
+
+      <section className="session-details-section">
+        <div className="session-section-heading">
+          <div>
+            <span className="session-details-eyebrow">SESSION OUTPUT</span>
+            <h2>Profiling Results</h2>
+          </div>
+          <span className="session-result-count">
+            {results.length} {results.length === 1 ? 'result' : 'results'}
+          </span>
+        </div>
 
         {results.length === 0 ? (
-          <p className="empty-message">
-            No profiling results available yet.
-            Results will appear after profiling is completed.
-          </p>
+          <div className="session-details-empty">
+            <FileText size={25} />
+            <p>No profiling results available yet.</p>
+          </div>
         ) : (
-          <div className="table-container">
-            <table className="sessions-table">
-              <thead>
-                <tr>
-                  <th>Result ID</th>
-                  <th>Profiler</th>
-                  <th>Status</th>
-                  <th>Duration (ms)</th>
-                  <th>Created At</th>
-                </tr>
-              </thead>
+          <div className="session-results-list">
+            {results.map((result) => (
+              <article className="session-result-card" key={result.id}>
+                <div className="session-result-header">
+                  <div>
+                    <span className="session-result-id">RESULT #{result.id}</span>
+                    <h3>{result.profiler_type || 'Profiler result'}</h3>
+                  </div>
 
-              <tbody>
-                {results.map(result => (
-                  <tr key={result.id}>
-                    <td>#{result.id}</td>
-                    <td>{result.profiler_type}</td>
-                    <td>{result.status}</td>
-                    <td>{result.duration_ms}</td>
-                    <td>
-                      {result.created_at
-                        ? new Date(result.created_at).toLocaleString()
+                  <span className={`session-details-status ${result.status}`}>
+                    {result.status}
+                  </span>
+                </div>
+
+                <div className="session-result-meta">
+                  <div>
+                    <span>Duration</span>
+                    <strong>
+                      {typeof result.duration_ms === 'number'
+                        ? `${result.duration_ms.toFixed(2)} ms`
                         : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Created At</span>
+                    <strong>{formatDate(result.created_at)}</strong>
+                  </div>
+                </div>
+
+                <details className="session-metrics-details">
+                  <summary>
+                    <span>View detailed metrics</span>
+                    <ChevronDown size={18} />
+                  </summary>
+
+                  {result.metrics && Object.keys(result.metrics).length > 0 ? (
+                    <div className="session-all-metrics">
+                      {Object.entries(result.metrics).map(([key, value]) => (
+                        <div className="session-detail-metric" key={key}>
+                          <span>{formatLabel(key)}</span>
+                          <MetricValue metricKey={key} value={value} />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="session-no-metrics">No detailed metrics available.</p>
+                  )}
+                </details>
+              </article>
+            ))}
           </div>
         )}
       </section>
