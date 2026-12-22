@@ -17,35 +17,35 @@ def sample_records():
         {
             "task_id": "1",
             "task_name": "task_one",
-            "session_id": "session_a",
+            "session_id": 401,
             "status": "completed",
             "duration_ms": 120.0,
         },
         {
             "task_id": "2",
             "task_name": "task_two",
-            "session_id": "session_a",
+            "session_id": 401,
             "status": "running",
             "duration_ms": None,
         },
         {
             "task_id": "3",
             "task_name": "task_three",
-            "session_id": "session_a",
+            "session_id": 401,
             "status": "waiting",
             "duration_ms": None,
         },
         {
             "task_id": "4",
             "task_name": "task_four",
-            "session_id": "session_b",
+            "session_id": 402,
             "status": "failed",
             "duration_ms": 1500.0,
         },
         {
             "task_id": "5",
             "task_name": "task_five",
-            "session_id": "session_b",
+            "session_id": 402,
             "status": "cancelled",
             "duration_ms": 50.0,
         },
@@ -89,9 +89,9 @@ def test_report_identifies_slow_tasks(sample_records):
 def test_report_filters_by_session(sample_records):
     analyzer = AsyncAnalyzer(FakeTracker(sample_records))
 
-    report = analyzer.generate_report(session_id="session_a")
+    report = analyzer.generate_report(session_id=401)
 
-    assert report["session_id"] == "session_a"
+    assert report["session_id"] == 401
     assert report["total_tasks"] == 3
     assert report["completed_tasks"] == 1
     assert report["failed_tasks"] == 0
@@ -137,3 +137,10 @@ def test_invalid_slow_task_threshold_values(sample_records, threshold):
             FakeTracker(sample_records),
             slow_task_threshold_ms=threshold,
         )
+
+
+def test_analyzer_rejects_string_session_id(sample_records):
+    analyzer = AsyncAnalyzer(FakeTracker(sample_records))
+
+    with pytest.raises(TypeError):
+        analyzer.generate_report(session_id="401")

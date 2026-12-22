@@ -2,8 +2,8 @@
 
 import asyncio
 import time
-
 import uuid
+import weakref
 from datetime import datetime, timezone
 
 
@@ -12,7 +12,7 @@ class TaskTracker:
 
     def __init__(self):
         self._tasks = {}
-        self._task_ids_by_task = {}
+        self._task_ids_by_task = weakref.WeakKeyDictionary()
 
     @staticmethod
     def _timestamp():
@@ -39,6 +39,9 @@ class TaskTracker:
     def register_task(self, task, session_id=None):
         if not isinstance(task, asyncio.Task):
             raise TypeError("task must be an asyncio.Task")
+
+        if session_id is not None and type(session_id) is not int:
+            raise TypeError("session_id must be an integer or None")
 
         existing_task_id = self._task_ids_by_task.get(task)
 

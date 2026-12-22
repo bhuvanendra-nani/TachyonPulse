@@ -13,7 +13,7 @@ async def test_successful_task_tracking():
         return "success"
 
     task = asyncio.create_task(sample_task(), name="success_task")
-    task_id = tracker.register_task(task, session_id="session_001")
+    task_id = tracker.register_task(task, session_id=201)
 
     await task
     await asyncio.sleep(0)
@@ -22,7 +22,7 @@ async def test_successful_task_tracking():
 
     assert record["status"] == "completed"
     assert record["task_name"] == "success_task"
-    assert record["session_id"] == "session_001"
+    assert record["session_id"] == 201
     assert record["completed_at"] is not None
     assert record["duration_ms"] >= 0
 
@@ -286,3 +286,18 @@ async def test_clear_removes_task_history():
 
     assert tracker.get_task(task_id) is None
     assert tracker.get_all_tasks() == []
+
+
+@pytest.mark.asyncio
+async def test_task_tracker_rejects_string_session_id():
+    tracker = TaskTracker()
+
+    async def sample_task():
+        await asyncio.sleep(0)
+
+    task = asyncio.create_task(sample_task())
+
+    with pytest.raises(TypeError):
+        tracker.register_task(task, session_id="201")
+
+    await task

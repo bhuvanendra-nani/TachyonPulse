@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import pytest
 
 from backend.app.profiler.async_profiler.task_tracker import TaskTracker
@@ -27,10 +27,10 @@ async def test_complete_async_profiler_workflow():
     )
 
     try:
-        collector.register_task(task, session_id="integration_session")
+        collector.register_task(task, session_id=501)
 
         collected = collector.collect_tasks(
-            session_id="integration_session"
+            session_id=501
         )
 
         matching = [
@@ -58,7 +58,7 @@ async def test_complete_async_profiler_workflow():
         assert tracked["duration_ms"] >= 0
 
         report = analyzer.generate_report(
-            session_id="integration_session"
+            session_id=501
         )
 
         assert report["total_tasks"] == 1
@@ -112,11 +112,11 @@ async def test_sessions_do_not_mix_tasks():
     )
 
     try:
-        collector.register_task(first_task, session_id="session_a")
-        collector.register_task(second_task, session_id="session_b")
+        collector.register_task(first_task, session_id=502)
+        collector.register_task(second_task, session_id=503)
 
-        session_a_records = collector.collect_tasks("session_a")
-        session_b_records = collector.collect_tasks("session_b")
+        session_a_records = collector.collect_tasks(502)
+        session_b_records = collector.collect_tasks(503)
 
         assert [r["task_name"] for r in session_a_records] == ["session_a_task"]
         assert [r["task_name"] for r in session_b_records] == ["session_b_task"]

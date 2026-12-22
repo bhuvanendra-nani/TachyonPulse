@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 
 import uuid
 import time
@@ -48,17 +48,17 @@ async def test_duplicate_task_registration_rejects_different_sessions():
     task = asyncio.create_task(sample())
 
     try:
-        first_id = collector.register_task(task, session_id="session_a")
-        second_id = collector.register_task(task, session_id="session_a")
+        first_id = collector.register_task(task, session_id=601)
+        second_id = collector.register_task(task, session_id=601)
 
         assert first_id == second_id
 
         with pytest.raises(ValueError, match="different session"):
-            collector.register_task(task, session_id="session_b")
+            collector.register_task(task, session_id=602)
 
-        assert len(collector.collect_tasks("session_a")) == 1
-        assert collector.collect_tasks("session_b") == []
-        assert tracker.get_task(first_id)["session_id"] == "session_a"
+        assert len(collector.collect_tasks(601)) == 1
+        assert collector.collect_tasks(602) == []
+        assert tracker.get_task(first_id)["session_id"] == 601
 
     finally:
         event.set()
@@ -108,10 +108,10 @@ async def test_repeated_collection_does_not_duplicate_tasks():
     task = asyncio.create_task(sample(), name="repeated_collection_task")
 
     try:
-        collector.register_task(task, session_id="session_a")
+        collector.register_task(task, session_id=601)
 
-        first = collector.collect_tasks(session_id="session_a")
-        second = collector.collect_tasks(session_id="session_a")
+        first = collector.collect_tasks(session_id=601)
+        second = collector.collect_tasks(session_id=601)
 
         task_id = tracker.get_all_tasks()[0]["task_id"]
 

@@ -16,10 +16,14 @@ def _timestamp():
     return datetime.now(timezone.utc).isoformat()
 
 
+def _validate_session_id(session_id):
+    if type(session_id) is not int:
+        raise TypeError("session_id must be an integer")
+
+
 def start_profiling(session_id, config=None):
     """Start an asynchronous profiling session."""
-    if not isinstance(session_id, str) or not session_id.strip():
-        raise ValueError("session_id must be a non-empty string")
+    _validate_session_id(session_id)
 
     if config is None:
         config = {}
@@ -70,15 +74,12 @@ def start_profiling(session_id, config=None):
         name=f"async-profiler-monitor-{session_id}",
     )
 
-    return {
-        "session_id": session_id,
-        "profiler_type": "async",
-        "status": "running",
-    }
+    return None
 
 
 def register_task(session_id, task):
     """Register an asyncio task under its profiling session."""
+    _validate_session_id(session_id)
     state = _sessions.get(session_id)
 
     if state is None:
@@ -128,6 +129,7 @@ def _get_event_loop_metrics(state):
 
 def get_results(session_id):
     """Return the common profiling result structure."""
+    _validate_session_id(session_id)
     state = _sessions.get(session_id)
 
     if state is None:
@@ -158,6 +160,7 @@ def get_results(session_id):
 
 async def stop_profiling(session_id):
     """Stop event-loop monitoring and finish the profiling session."""
+    _validate_session_id(session_id)
     state = _sessions.get(session_id)
 
     if state is None:
@@ -178,4 +181,22 @@ async def stop_profiling(session_id):
             3,
         )
 
-    return get_results(session_id)
+    return None
+
+
+def cleanup_session(session_id):
+    """Release resources retained by a completed profiling session."""
+    _validate_session_id(session_id)
+    state = _sessions.get(session_id)
+
+    if state is None:
+        raise KeyError("profiling session not found")
+
+    if state["status"] == "running":
+        raise RuntimeError("cannot clean up a running profiling session")
+
+    state["tracker"].clear()
+    state["delays_ms"].clear()
+    state["monitor_task"] = None
+    del _sessions[session_id]
+

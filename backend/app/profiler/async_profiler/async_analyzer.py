@@ -22,6 +22,9 @@ class AsyncAnalyzer:
 
     def generate_report(self, session_id=None, event_loop_metrics=None):
         """Generate a performance report from tracked task records."""
+        if session_id is not None and type(session_id) is not int:
+            raise TypeError("session_id must be an integer or None")
+
         records = self.tracker.get_all_tasks()
 
         if session_id is not None:

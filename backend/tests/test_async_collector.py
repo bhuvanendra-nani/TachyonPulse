@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import pytest
 
 from backend.app.profiler.async_profiler.async_collector import AsyncCollector
@@ -15,8 +15,8 @@ async def test_collect_active_tasks():
     task = asyncio.create_task(sample_task(), name="collector_test_task")
 
     try:
-        collector.register_task(task, session_id="session_001")
-        records = collector.collect_tasks(session_id="session_001")
+        collector.register_task(task, session_id=301)
+        records = collector.collect_tasks(session_id=301)
 
         matching = [
             record for record in records
@@ -25,7 +25,7 @@ async def test_collect_active_tasks():
 
         assert len(matching) == 1
         assert matching[0]["status"] == "running"
-        assert matching[0]["session_id"] == "session_001"
+        assert matching[0]["session_id"] == 301
     finally:
         event.set()
         await task
@@ -35,7 +35,7 @@ async def test_collect_active_tasks():
 async def test_collector_does_not_include_unregistered_current_task():
     collector = AsyncCollector()
 
-    records = collector.collect_tasks(session_id="session_001")
+    records = collector.collect_tasks(session_id=301)
 
     current_id = str(id(asyncio.current_task()))
 
@@ -46,10 +46,10 @@ async def test_collector_does_not_include_unregistered_current_task():
 async def test_collector_requires_session_id():
     collector = AsyncCollector()
 
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         collector.collect_tasks(session_id="")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         collector.register_task(asyncio.current_task(), session_id="")
 
 
@@ -116,8 +116,8 @@ async def test_collected_records_include_status_history():
     task = asyncio.create_task(sample_task())
 
     try:
-        collector.register_task(task, session_id="session_history")
-        records = collector.collect_tasks("session_history")
+        collector.register_task(task, session_id=302)
+        records = collector.collect_tasks(302)
 
         assert len(records) == 1
         assert records[0]["status_history"][0]["status"] == "running"
@@ -138,11 +138,11 @@ async def test_collector_keeps_multiple_sessions_isolated():
     task_b = asyncio.create_task(sample_task(), name="session_b_task")
 
     try:
-        collector.register_task(task_a, session_id="session_A")
-        collector.register_task(task_b, session_id="session_B")
+        collector.register_task(task_a, session_id=303)
+        collector.register_task(task_b, session_id=304)
 
-        records_a = collector.collect_tasks("session_A")
-        records_b = collector.collect_tasks("session_B")
+        records_a = collector.collect_tasks(303)
+        records_b = collector.collect_tasks(304)
 
         assert len(records_a) == 1
         assert len(records_b) == 1
@@ -150,8 +150,8 @@ async def test_collector_keeps_multiple_sessions_isolated():
         assert records_a[0]["task_name"] == "session_a_task"
         assert records_b[0]["task_name"] == "session_b_task"
 
-        assert all(record["session_id"] == "session_A" for record in records_a)
-        assert all(record["session_id"] == "session_B" for record in records_b)
+        assert all(record["session_id"] == 303 for record in records_a)
+        assert all(record["session_id"] == 304 for record in records_b)
 
     finally:
         event.set()
@@ -251,3 +251,11 @@ async def test_event_loop_delay_below_threshold_is_not_exceeded():
 
     assert metrics["threshold_ms"] == 100000.0
     assert metrics["threshold_exceeded"] is False
+
+
+@pytest.mark.asyncio
+async def test_collector_rejects_string_session_id():
+    collector = AsyncCollector()
+
+    with pytest.raises(TypeError):
+        collector.collect_tasks(session_id="305")

@@ -26,15 +26,15 @@ class AsyncCollector:
 
     def register_task(self, task, session_id):
         """Register a task under its owning session."""
-        if not isinstance(session_id, str) or not session_id.strip():
-            raise ValueError("session_id must be a non-empty string")
+        if type(session_id) is not int:
+            raise TypeError("session_id must be an integer")
 
         return self.tracker.register_task(task, session_id=session_id)
 
     def collect_tasks(self, session_id):
         """Return only tasks registered to the requested session."""
-        if not isinstance(session_id, str) or not session_id.strip():
-            raise ValueError("session_id must be a non-empty string")
+        if type(session_id) is not int:
+            raise TypeError("session_id must be an integer")
 
         return [
             record

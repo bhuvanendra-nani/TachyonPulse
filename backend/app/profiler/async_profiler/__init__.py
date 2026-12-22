@@ -8,6 +8,7 @@ from .async_profiler import (
     stop_profiling,
     get_results,
     register_task,
+    cleanup_session,
 )
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "stop_profiling",
     "get_results",
     "register_task",
+    "cleanup_session",
 ]
