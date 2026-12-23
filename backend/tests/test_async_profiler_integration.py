@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import pytest
 
 from backend.app.profiler.async_profiler.task_tracker import TaskTracker
@@ -125,3 +125,140 @@ async def test_sessions_do_not_mix_tasks():
         first_event.set()
         second_event.set()
         await asyncio.gather(first_task, second_task)
+
+
+# Integration with Member 4's actual SessionService and database persistence.
+
+import sys
+import types
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, DeclarativeBase
+from sqlalchemy.pool import StaticPool
+
+
+class IntegrationBase(DeclarativeBase):
+    pass
+
+
+# Prevent the test from initializing Member 4's MySQL connection.
+test_connection = types.ModuleType("app.database.connection")
+test_connection.Base = IntegrationBase
+sys.modules["app.database.connection"] = test_connection
+
+from app.models.session import ProfilingSession
+from app.models.profiling_result import ProfilingResult
+from app.profiler.registry import ProfilerRegistry
+from app.services.session_service import SessionService
+import app.profiler.async_profiler.async_profiler as async_profiler_module
+
+
+@pytest.fixture
+def session_service_db():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    IntegrationBase.metadata.create_all(bind=engine)
+
+    TestingSessionLocal = sessionmaker(bind=engine)
+    session = TestingSessionLocal()
+
+    yield session
+
+    session.close()
+    IntegrationBase.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+
+@pytest.mark.asyncio
+async def test_async_profiler_with_actual_session_service(session_service_db):
+    registry = ProfilerRegistry()
+    registry.register("async", async_profiler_module)
+
+    service = SessionService(registry)
+
+    session = ProfilingSession(
+        project_name="Async Profiler Integration Test",
+        profiling_type="async",
+        status="pending",
+    )
+
+    session_service_db.add(session)
+    session_service_db.commit()
+    session_service_db.refresh(session)
+
+    task = None
+    persisted_result = None
+    cleanup_completed = False
+
+    try:
+        started = await service.start_session(
+            session_service_db,
+            session.id,
+            config={
+                "event_loop_interval": 0.001,
+                "event_loop_samples": 1,
+            },
+        )
+
+        assert started.status == "running"
+
+        async def sample_work():
+            await asyncio.sleep(0.01)
+            return "completed"
+
+        task = asyncio.create_task(
+            sample_work(),
+            name="session_service_async_task",
+        )
+
+        async_profiler_module.register_task(session.id, task)
+
+        assert await task == "completed"
+
+        await asyncio.sleep(0)
+
+        completed = await service.stop_session(
+            session_service_db,
+            session.id,
+        )
+
+        assert completed.status == "completed"
+
+        persisted_result = session_service_db.query(
+            ProfilingResult
+        ).filter_by(
+            session_id=session.id
+        ).first()
+
+        assert persisted_result is not None
+        assert persisted_result.session_id == session.id
+        assert persisted_result.profiler_type == "async"
+        assert persisted_result.status == "completed"
+        assert persisted_result.duration_ms >= 0
+
+        assert persisted_result.metrics["total_tasks"] == 1
+        assert persisted_result.metrics["completed_tasks"] == 1
+        assert persisted_result.metrics["running_tasks"] == 0
+        assert persisted_result.metrics["failed_tasks"] == 0
+        assert persisted_result.metrics["cancelled_tasks"] == 0
+
+        # Cleanup is allowed only after the result has been persisted.
+        assert persisted_result.id is not None
+
+        async_profiler_module.cleanup_session(session.id)
+        cleanup_completed = True
+
+    finally:
+        if task is not None and not task.done():
+            await task
+
+        if persisted_result is not None and not cleanup_completed:
+            async_profiler_module.cleanup_session(session.id)
