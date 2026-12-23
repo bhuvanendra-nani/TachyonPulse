@@ -6,6 +6,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.profiler.function_profiler import FunctionProfiler
+
 from app.main import app
 from app.database.connection import Base, get_db
 
@@ -219,3 +221,55 @@ def test_complete_profiling_api_lifecycle(client):
     assert result["profiler_type"] == "function"
     assert result["duration_ms"] == 150.5
     assert result["metrics"]["function_calls"] == 100
+
+
+def test_real_function_profiler_api_lifecycle(client):
+    profiler_registry.register("function", FunctionProfiler())
+
+    def workload():
+        return sum(range(10000))
+
+    # Create session
+    create_response = client.post(
+        "/api/sessions",
+        json={
+            "project_name": "Function Profiler Integration",
+            "profiling_type": "function"
+        }
+    )
+    assert create_response.status_code == 200
+
+    session_id = create_response.json()["id"]
+
+    # Start profiling
+    start_response = client.post(
+        f"/api/sessions/{session_id}/start",
+        json={"config": {"slow_function_threshold_ms": 0}}
+    )
+    assert start_response.status_code == 200
+    assert start_response.json()["status"] == "running"
+
+    # Execute workload while profiler is active
+    workload()
+
+    # Stop profiling
+    stop_response = client.post(
+        f"/api/sessions/{session_id}/stop"
+    )
+    assert stop_response.status_code == 200
+    assert stop_response.json()["status"] == "completed"
+
+    # Verify persisted function metrics
+    results_response = client.get(
+        f"/api/sessions/{session_id}/results"
+    )
+    assert results_response.status_code == 200
+
+    results = results_response.json()
+    assert len(results) == 1
+
+    result = results[0]
+    assert result["profiler_type"] == "function"
+    assert result["status"] == "completed"
+    assert result["metrics"]["total_functions"] > 0
+    assert result["metrics"]["total_calls"] > 0
