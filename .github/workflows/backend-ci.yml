@@ -3,11 +3,12 @@ name: TachyonPulse Backend CI
 on:
   push:
     branches:
-      - integration-dashboard
+      - '**'
 
   pull_request:
     branches:
       - integration-dashboard
+      - main
 jobs:
   test:
     runs-on: ubuntu-latest
