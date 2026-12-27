@@ -1,5 +1,3 @@
-"""Track asyncio task lifecycle and execution duration."""
-
 import asyncio
 import time
 import uuid
