@@ -9,7 +9,10 @@ class CPUMonitor:
     """Collects process-level CPU utilization metrics."""
 
     def __init__(self, pid: int | None = None) -> None:
-        self._process = psutil.Process(pid)
+        if pid is not None and (isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0):
+            raise ValueError("pid must be a positive integer or None")
+        self._pid = pid
+        self._process = psutil.Process(pid) if pid is not None else psutil.Process()
         self._cpu_count = psutil.cpu_count(logical=True) or 1
 
     def start(self) -> None:
