@@ -7,6 +7,7 @@ from backend.app.profiler.async_profiler import (
     register_task,
     stop_profiling,
     get_results,
+    cleanup_session,
 )
 
 
@@ -139,3 +140,63 @@ async def test_sessions_keep_task_results_separate():
     assert second_result["metrics"]["total_tasks"] == 1
     assert first_result["metrics"]["session_id"] == first_session
     assert second_result["metrics"]["session_id"] == second_session
+
+
+@pytest.mark.asyncio
+async def test_cleanup_completed_session():
+    session_id = "api-cleanup-test"
+    start_profiling(session_id, {"event_loop_interval": 0.005})
+
+    await stop_profiling(session_id)
+
+    assert cleanup_session(session_id) is True
+
+    with pytest.raises(KeyError):
+        get_results(session_id)
+
+
+@pytest.mark.asyncio
+async def test_cleanup_rejects_running_session():
+    session_id = "api-cleanup-running-test"
+    start_profiling(session_id, {"event_loop_interval": 0.005})
+
+    with pytest.raises(RuntimeError):
+        cleanup_session(session_id)
+
+    await stop_profiling(session_id)
+    cleanup_session(session_id)
+
+
+def test_cleanup_rejects_unknown_session():
+    with pytest.raises(KeyError):
+        cleanup_session("unknown-cleanup-session")
+
+
+@pytest.mark.asyncio
+async def test_cleanup_removes_session_from_registry():
+    from backend.app.profiler.async_profiler.async_profiler import _sessions
+
+    session_id = "api-cleanup-registry-test"
+    start_profiling(session_id, {"event_loop_interval": 0.005})
+
+    await stop_profiling(session_id)
+    cleanup_session(session_id)
+
+    assert session_id not in _sessions
+
+
+@pytest.mark.asyncio
+async def test_cleanup_rejects_session_with_active_tasks():
+    session_id = "api-cleanup-active-task-test"
+    start_profiling(session_id, {"event_loop_interval": 0.005})
+
+    task = asyncio.create_task(asyncio.sleep(0.05))
+    register_task(session_id, task)
+
+    await stop_profiling(session_id)
+
+    with pytest.raises(RuntimeError, match="tracked tasks are active"):
+        cleanup_session(session_id)
+
+    await task
+    assert cleanup_session(session_id) is True

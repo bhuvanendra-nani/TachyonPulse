@@ -179,3 +179,26 @@ async def stop_profiling(session_id):
         )
 
     return get_results(session_id)
+def cleanup_session(session_id):
+    """Release resources associated with a completed profiling session."""
+    state = _sessions.get(session_id)
+
+    if state is None:
+        raise KeyError("profiling session not found")
+
+    if state["status"] == "running":
+        raise RuntimeError("cannot clean up a running profiling session")
+
+    active_tasks = state["tracker"].get_tasks_by_status("running")
+    waiting_tasks = state["tracker"].get_tasks_by_status("waiting")
+
+    if active_tasks or waiting_tasks:
+        raise RuntimeError("cannot clean up while tracked tasks are active")
+
+    state["tracker"].clear()
+    state["delays_ms"].clear()
+    state["monitor_task"] = None
+
+    del _sessions[session_id]
+
+    return True
