@@ -219,7 +219,7 @@ async def test_async_profiler_with_actual_session_service(session_service_db):
             name="session_service_async_task",
         )
 
-        async_profiler_module.register_task(session.id, task)
+        async_profiler_module.register_task(str(session.id), task)
 
         assert await task == "completed"
 
@@ -253,7 +253,7 @@ async def test_async_profiler_with_actual_session_service(session_service_db):
         # Cleanup is allowed only after the result has been persisted.
         assert persisted_result.id is not None
 
-        async_profiler_module.cleanup_session(session.id)
+        async_profiler_module.cleanup_session(str(session.id))
         cleanup_completed = True
 
     finally:
@@ -261,4 +261,4 @@ async def test_async_profiler_with_actual_session_service(session_service_db):
             await task
 
         if persisted_result is not None and not cleanup_completed:
-            async_profiler_module.cleanup_session(session.id)
+            async_profiler_module.cleanup_session(str(session.id))

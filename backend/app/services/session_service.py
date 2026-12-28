@@ -1,4 +1,3 @@
-
 import inspect
 from typing import Any
 
@@ -56,7 +55,7 @@ class SessionService:
         profiler = self._get_profiler(session.profiling_type)
 
         try:
-            profiler.start_profiling(session_id, config or {})
+            profiler.start_profiling(str(session_id), config or {})
 
             return session_repository.update_session_status(
                 db, session_id, "running"
@@ -86,12 +85,12 @@ class SessionService:
         profiler = self._get_profiler(session.profiling_type)
 
         try:
-            stop_result = profiler.stop_profiling(session_id)
+            stop_result = profiler.stop_profiling(str(session_id))
 
             if inspect.isawaitable(stop_result):
                 await stop_result
 
-            profiler_result = profiler.get_results(session_id)
+            profiler_result = profiler.get_results(str(session_id))
 
             if profiler_result.get("status") != "completed":
                 raise RuntimeError("Profiler did not complete successfully")
