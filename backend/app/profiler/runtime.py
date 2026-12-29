@@ -2,6 +2,7 @@ from app.profiler.registry import ProfilerRegistry
 from app.services.session_service import SessionService
 from app.profiler.monitoring_adapter import ThreadResourceProfiler
 from app.profiler.function_profiler import FunctionProfiler
+from app.profiler.async_adapter import AsyncProfilerAdapter
 
 profiler_registry = ProfilerRegistry()
 
@@ -16,5 +17,9 @@ profiler_registry.register(
     "thread_resource",
     ThreadResourceProfiler()
 )
+
+
+
+profiler_registry.register("async", AsyncProfilerAdapter())
 
 session_service = SessionService(profiler_registry)
