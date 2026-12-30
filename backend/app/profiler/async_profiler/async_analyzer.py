@@ -1,6 +1,7 @@
 ﻿"""Analyze asyncio task records and generate performance reports."""
 
 import math
+from statistics import median
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -94,6 +95,11 @@ class AsyncAnalyzer:
             "failed_tasks": 0,
             "cancelled_tasks": 0,
             "average_duration_ms": None,
+            "min_duration_ms": None,
+            "median_duration_ms": None,
+            "p95_duration_ms": None,
+            "p99_duration_ms": None,
+            "total_duration_ms": 0.0,
             "max_duration_ms": None,
             "slow_task_count": 0,
             "slow_tasks": [],
@@ -125,9 +131,19 @@ class AsyncAnalyzer:
         durations = [record["duration_ms"] for record in measured_records]
 
         if durations:
+            sorted_durations = sorted(durations)
             report["average_duration_ms"] = round(
                 sum(durations) / len(durations), 3
             )
+            report["min_duration_ms"] = round(min(durations), 3)
+            report["median_duration_ms"] = round(median(durations), 3)
+            report["p95_duration_ms"] = round(
+                sorted_durations[math.ceil(0.95 * len(sorted_durations)) - 1], 3
+            )
+            report["p99_duration_ms"] = round(
+                sorted_durations[math.ceil(0.99 * len(sorted_durations)) - 1], 3
+            )
+            report["total_duration_ms"] = round(sum(durations), 3)
             report["max_duration_ms"] = round(max(durations), 3)
 
         slow_tasks = [

@@ -350,3 +350,54 @@ def test_empty_report_has_zero_timeout_rate():
     assert report["timeout_count"] == 0
     assert report["timeout_rate_percent"] == 0.0
     assert report["timed_out_tasks"] == []
+
+
+def test_report_calculates_minimum_and_total_duration():
+    records = [
+        {"task_id": "1", "task_name": "one", "status": "completed", "duration_ms": 100.0},
+        {"task_id": "2", "task_name": "two", "status": "completed", "duration_ms": 200.0},
+        {"task_id": "3", "task_name": "three", "status": "completed", "duration_ms": 300.0},
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["min_duration_ms"] == 100.0
+    assert report["total_duration_ms"] == 600.0
+
+
+def test_report_calculates_median_duration():
+    records = [
+        {"task_id": "1", "status": "completed", "duration_ms": 100.0},
+        {"task_id": "2", "status": "completed", "duration_ms": 200.0},
+        {"task_id": "3", "status": "completed", "duration_ms": 300.0},
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["median_duration_ms"] == 200.0
+
+
+def test_report_calculates_percentile_durations():
+    records = [
+        {
+            "task_id": str(index),
+            "status": "completed",
+            "duration_ms": float(index * 10),
+        }
+        for index in range(1, 101)
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["p95_duration_ms"] == 950.0
+    assert report["p99_duration_ms"] == 990.0
+
+
+def test_empty_report_has_empty_performance_statistics():
+    report = AsyncAnalyzer(FakeTracker([])).generate_report()
+
+    assert report["min_duration_ms"] is None
+    assert report["median_duration_ms"] is None
+    assert report["p95_duration_ms"] is None
+    assert report["p99_duration_ms"] is None
+    assert report["total_duration_ms"] == 0.0
