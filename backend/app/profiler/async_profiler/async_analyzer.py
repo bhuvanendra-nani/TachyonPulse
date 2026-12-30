@@ -14,6 +14,7 @@ class AsyncAnalyzer:
         tracker,
         slow_task_threshold_ms=1000,
         timeout_threshold_ms=5000,
+        fast_task_threshold_ms=100,
     ):
         if (
             not isinstance(slow_task_threshold_ms, (int, float))
@@ -35,7 +36,26 @@ class AsyncAnalyzer:
                 "timeout_threshold_ms must be a finite positive number"
             )
 
+        if (
+            not isinstance(fast_task_threshold_ms, (int, float))
+            or isinstance(fast_task_threshold_ms, bool)
+            or not math.isfinite(fast_task_threshold_ms)
+            or fast_task_threshold_ms < 0
+        ):
+            raise ValueError(
+                "fast_task_threshold_ms must be a finite non-negative number"
+            )
+
+        if (
+            slow_task_threshold_ms > 0
+            and fast_task_threshold_ms >= slow_task_threshold_ms
+        ):
+            raise ValueError(
+                "fast_task_threshold_ms must be less than slow_task_threshold_ms"
+            )
+
         self.tracker = tracker
+        self.fast_task_threshold_ms = fast_task_threshold_ms
         self.slow_task_threshold_ms = slow_task_threshold_ms
         self.timeout_threshold_ms = timeout_threshold_ms
 
@@ -103,6 +123,12 @@ class AsyncAnalyzer:
             "max_duration_ms": None,
             "slow_task_count": 0,
             "slow_tasks": [],
+            "performance_classification_counts": {
+                "fast": 0,
+                "normal": 0,
+                "slow": 0,
+            },
+            "classified_tasks": [],
             "failure_count": 0,
             "failure_rate_percent": 0.0,
             "failure_types": {},
@@ -153,6 +179,31 @@ class AsyncAnalyzer:
 
         report["slow_tasks"] = slow_tasks
         report["slow_task_count"] = len(slow_tasks)
+
+        classified_tasks = []
+        classification_counts = {
+            "fast": 0,
+            "normal": 0,
+            "slow": 0,
+        }
+
+        for record in measured_records:
+            duration = record["duration_ms"]
+
+            if duration >= self.slow_task_threshold_ms:
+                classification = "slow"
+            elif duration < self.fast_task_threshold_ms:
+                classification = "fast"
+            else:
+                classification = "normal"
+
+            task_details = dict(record)
+            task_details["performance_classification"] = classification
+            classified_tasks.append(task_details)
+            classification_counts[classification] += 1
+
+        report["classified_tasks"] = classified_tasks
+        report["performance_classification_counts"] = classification_counts
 
         failed_records = [
             record for record in records

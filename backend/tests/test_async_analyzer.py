@@ -401,3 +401,84 @@ def test_empty_report_has_empty_performance_statistics():
     assert report["p95_duration_ms"] is None
     assert report["p99_duration_ms"] is None
     assert report["total_duration_ms"] == 0.0
+
+def test_report_classifies_task_performance():
+    records = [
+        {"task_id": "1", "task_name": "fast_task", "status": "completed", "duration_ms": 50.0},
+        {"task_id": "2", "task_name": "normal_task", "status": "completed", "duration_ms": 500.0},
+        {"task_id": "3", "task_name": "slow_task", "status": "completed", "duration_ms": 1500.0},
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["performance_classification_counts"] == {
+        "fast": 1,
+        "normal": 1,
+        "slow": 1,
+    }
+
+    classifications = {
+        task["task_name"]: task["performance_classification"]
+        for task in report["classified_tasks"]
+    }
+
+    assert classifications == {
+        "fast_task": "fast",
+        "normal_task": "normal",
+        "slow_task": "slow",
+    }
+
+
+def test_performance_classification_threshold_boundaries():
+    records = [
+        {"task_id": "1", "task_name": "below_fast", "status": "completed", "duration_ms": 99.9},
+        {"task_id": "2", "task_name": "at_fast", "status": "completed", "duration_ms": 100.0},
+        {"task_id": "3", "task_name": "below_slow", "status": "completed", "duration_ms": 999.9},
+        {"task_id": "4", "task_name": "at_slow", "status": "completed", "duration_ms": 1000.0},
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    classifications = {
+        task["task_name"]: task["performance_classification"]
+        for task in report["classified_tasks"]
+    }
+
+    assert classifications == {
+        "below_fast": "fast",
+        "at_fast": "normal",
+        "below_slow": "normal",
+        "at_slow": "slow",
+    }
+
+
+def test_empty_report_has_zero_performance_classifications():
+    report = AsyncAnalyzer(FakeTracker([])).generate_report()
+
+    assert report["performance_classification_counts"] == {
+        "fast": 0,
+        "normal": 0,
+        "slow": 0,
+    }
+    assert report["classified_tasks"] == []
+
+
+@pytest.mark.parametrize(
+    "threshold",
+    [-1, float("nan"), float("inf"), float("-inf"), True, "100"],
+)
+def test_invalid_fast_task_threshold_values(sample_records, threshold):
+    with pytest.raises(ValueError):
+        AsyncAnalyzer(
+            FakeTracker(sample_records),
+            fast_task_threshold_ms=threshold,
+        )
+
+
+def test_fast_threshold_must_be_less_than_slow_threshold(sample_records):
+    with pytest.raises(ValueError):
+        AsyncAnalyzer(
+            FakeTracker(sample_records),
+            fast_task_threshold_ms=1000,
+            slow_task_threshold_ms=1000,
+        )
