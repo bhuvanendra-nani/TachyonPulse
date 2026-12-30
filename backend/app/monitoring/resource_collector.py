@@ -4,6 +4,8 @@ import threading
 import time
 from typing import Any, Literal, TypedDict
 
+import psutil
+
 from app.monitoring.cpu_monitor import CPUMonitor
 from app.monitoring.memory_monitor import MemoryMonitor
 from app.monitoring.thread_monitor import ThreadMonitor
@@ -98,6 +100,15 @@ def _validate_session_id(session_id: Any) -> SessionId:
     raise ValueError("session_id must be an int (not bool) or a non-empty string")
 
 
+def _validate_pid(pid: Any) -> int | None:
+    """Validate that pid is a positive integer (not bool) or None."""
+    if pid is not None and (
+        isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
+    ):
+        raise ValueError("pid must be a positive integer or None")
+    return pid
+
+
 def _empty_metrics() -> ResourceMetrics:
     """Return a zeroed, schema-compliant metrics snapshot for failed sessions."""
     return {
@@ -137,8 +148,6 @@ class ResourceCollector:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._thread_monitor = ThreadMonitor()
-        self._memory_monitor = MemoryMonitor()
         self._sessions: dict[SessionId, dict[str, Any]] = {}
 
     def get_session_status(self, session_id: SessionId) -> str | None:
@@ -153,27 +162,41 @@ class ResourceCollector:
     ) -> None:
         """Start monitoring for a profiling session."""
         _validate_session_id(session_id)
+        pid = config.get("pid") if isinstance(config, dict) and "pid" in config else None
+        _validate_pid(pid)
 
         with self._lock:
             session: dict[str, Any] = {
                 "status": SESSION_STATUS_PENDING,
-                "config": dict(config) if config is not None else {},
+                "config": dict(config) if isinstance(config, dict) else {},
+                "pid": pid,
                 "start_perf": None,
                 "duration_ms": 0.0,
                 "cpu_monitor": None,
+                "memory_monitor": None,
+                "thread_monitor": None,
                 "result": None,
             }
             self._sessions[session_id] = session
 
             try:
-                cpu_monitor = CPUMonitor()
+                cpu_monitor = CPUMonitor(pid=pid)
+                memory_monitor = MemoryMonitor(pid=pid)
+                thread_monitor = ThreadMonitor(pid=pid)
                 cpu_monitor.start()
                 session["cpu_monitor"] = cpu_monitor
+                session["memory_monitor"] = memory_monitor
+                session["thread_monitor"] = thread_monitor
                 session["start_perf"] = time.perf_counter()
                 session["status"] = SESSION_STATUS_RUNNING
-            except Exception:
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                session["duration_ms"] = 0.0
                 session["status"] = SESSION_STATUS_FAILED
-                session["result"] = _build_failed_result(session_id)
+                session["result"] = _build_failed_result(session_id, 0.0)
+            except Exception:
+                session["duration_ms"] = 0.0
+                session["status"] = SESSION_STATUS_FAILED
+                session["result"] = _build_failed_result(session_id, 0.0)
 
     def stop_profiling(self, session_id: SessionId) -> None:
         """Stop monitoring for a profiling session and capture its result snapshot."""
@@ -185,9 +208,12 @@ class ResourceCollector:
                 self._sessions[session_id] = {
                     "status": SESSION_STATUS_FAILED,
                     "config": {},
+                    "pid": None,
                     "start_perf": None,
                     "duration_ms": 0.0,
                     "cpu_monitor": None,
+                    "memory_monitor": None,
+                    "thread_monitor": None,
                     "result": _build_failed_result(session_id),
                 }
                 return
@@ -196,16 +222,22 @@ class ResourceCollector:
                 # Ignore double-stop on completed/failed sessions; preserve existing result.
                 return
 
-            start_perf: float = session["start_perf"]
-            duration_ms = round((time.perf_counter() - start_perf) * 1000.0, 2)
+            start_perf: float | None = session["start_perf"]
+            duration_ms = (
+                round((time.perf_counter() - start_perf) * 1000.0, 2)
+                if start_perf is not None
+                else 0.0
+            )
             cpu_monitor: CPUMonitor = session["cpu_monitor"]
+            memory_monitor: MemoryMonitor = session["memory_monitor"]
+            thread_monitor: ThreadMonitor = session["thread_monitor"]
 
             try:
                 metrics: ResourceMetrics = {
                     "timestamp": time.time(),
-                    "threads": self._thread_monitor.collect(),  # type: ignore[typeddict-item]
+                    "threads": thread_monitor.collect(),  # type: ignore[typeddict-item]
                     "cpu": cpu_monitor.collect(),  # type: ignore[typeddict-item]
-                    "memory": self._memory_monitor.collect(),  # type: ignore[typeddict-item]
+                    "memory": memory_monitor.collect(),  # type: ignore[typeddict-item]
                 }
                 result: ProfilerResult = {
                     "session_id": session_id,
@@ -217,6 +249,10 @@ class ResourceCollector:
                 session["duration_ms"] = duration_ms
                 session["result"] = result
                 session["status"] = SESSION_STATUS_COMPLETED
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                session["duration_ms"] = duration_ms
+                session["result"] = _build_failed_result(session_id, duration_ms)
+                session["status"] = SESSION_STATUS_FAILED
             except Exception:
                 session["duration_ms"] = duration_ms
                 session["result"] = _build_failed_result(session_id, duration_ms)
