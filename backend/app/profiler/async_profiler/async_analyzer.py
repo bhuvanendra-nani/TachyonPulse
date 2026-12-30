@@ -114,6 +114,9 @@ class AsyncAnalyzer:
             "completed_tasks": 0,
             "failed_tasks": 0,
             "cancelled_tasks": 0,
+            "cancellation_count": 0,
+            "cancellation_rate_percent": 0.0,
+            "cancelled_task_details": [],
             "average_duration_ms": None,
             "min_duration_ms": None,
             "median_duration_ms": None,
@@ -204,6 +207,30 @@ class AsyncAnalyzer:
 
         report["classified_tasks"] = classified_tasks
         report["performance_classification_counts"] = classification_counts
+
+        cancelled_records = [
+            record for record in records
+            if record.get("status") == "cancelled"
+        ]
+
+        report["cancellation_count"] = len(cancelled_records)
+
+        if records:
+            report["cancellation_rate_percent"] = round(
+                len(cancelled_records) / len(records) * 100,
+                2,
+            )
+
+        report["cancelled_task_details"] = [
+            {
+                "task_id": record.get("task_id"),
+                "task_name": record.get("task_name"),
+                "started_at": record.get("started_at"),
+                "completed_at": record.get("completed_at"),
+                "duration_ms": record.get("duration_ms"),
+            }
+            for record in cancelled_records
+        ]
 
         failed_records = [
             record for record in records

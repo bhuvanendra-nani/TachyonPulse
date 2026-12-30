@@ -482,3 +482,61 @@ def test_fast_threshold_must_be_less_than_slow_threshold(sample_records):
             fast_task_threshold_ms=1000,
             slow_task_threshold_ms=1000,
         )
+
+def test_report_calculates_cancellation_rate_and_details():
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "completed_task",
+            "status": "completed",
+            "duration_ms": 100.0,
+        },
+        {
+            "task_id": "2",
+            "task_name": "cancelled_task",
+            "status": "cancelled",
+            "started_at": "2026-12-30T10:00:00+00:00",
+            "completed_at": "2026-12-30T10:00:01+00:00",
+            "duration_ms": 1000.0,
+        },
+        {
+            "task_id": "3",
+            "task_name": "running_task",
+            "status": "running",
+        },
+        {
+            "task_id": "4",
+            "task_name": "another_cancelled_task",
+            "status": "cancelled",
+            "duration_ms": 200.0,
+        },
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["cancellation_count"] == 2
+    assert report["cancellation_rate_percent"] == 50.0
+    assert len(report["cancelled_task_details"]) == 2
+    assert report["cancelled_task_details"][0]["task_id"] == "2"
+    assert report["cancelled_task_details"][0]["task_name"] == "cancelled_task"
+
+
+def test_empty_report_has_zero_cancellation_metrics():
+    report = AsyncAnalyzer(FakeTracker([])).generate_report()
+
+    assert report["cancellation_count"] == 0
+    assert report["cancellation_rate_percent"] == 0.0
+    assert report["cancelled_task_details"] == []
+
+
+def test_cancellation_rate_is_zero_without_cancelled_tasks():
+    records = [
+        {"task_id": "1", "status": "completed", "duration_ms": 100.0},
+        {"task_id": "2", "status": "running"},
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["cancellation_count"] == 0
+    assert report["cancellation_rate_percent"] == 0.0
+    assert report["cancelled_task_details"] == []
