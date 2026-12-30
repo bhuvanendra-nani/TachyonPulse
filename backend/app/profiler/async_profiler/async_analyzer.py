@@ -1,10 +1,11 @@
 ﻿"""Analyze asyncio task records and generate performance reports."""
 
 import math
+from collections import Counter
 
 
 class AsyncAnalyzer:
-    """Summarize task lifecycle, execution duration, and slow tasks."""
+    """Summarize task lifecycle, execution duration, and failures."""
 
     def __init__(self, tracker, slow_task_threshold_ms=1000):
         if (
@@ -21,7 +22,7 @@ class AsyncAnalyzer:
         self.slow_task_threshold_ms = slow_task_threshold_ms
 
     def generate_report(self, session_id=None, event_loop_metrics=None):
-        """Generate a performance report from tracked task records."""
+        """Generate a performance and failure report."""
         records = self.tracker.get_all_tasks()
 
         if session_id is not None:
@@ -44,6 +45,10 @@ class AsyncAnalyzer:
             "max_duration_ms": None,
             "slow_task_count": 0,
             "slow_tasks": [],
+            "failure_count": 0,
+            "failure_rate_percent": 0.0,
+            "failure_types": {},
+            "failed_task_details": [],
             "event_loop_delay": event_loop_metrics,
         }
 
@@ -76,5 +81,37 @@ class AsyncAnalyzer:
 
         report["slow_tasks"] = slow_tasks
         report["slow_task_count"] = len(slow_tasks)
+
+        failed_records = [
+            record for record in records
+            if record.get("status") == "failed"
+        ]
+
+        failure_types = Counter(
+            record.get("error") or "Unknown"
+            for record in failed_records
+        )
+
+        report["failure_count"] = len(failed_records)
+
+        if records:
+            report["failure_rate_percent"] = round(
+                len(failed_records) / len(records) * 100,
+                2,
+            )
+
+        report["failure_types"] = dict(failure_types)
+
+        report["failed_task_details"] = [
+            {
+                "task_id": record.get("task_id"),
+                "task_name": record.get("task_name"),
+                "error": record.get("error") or "Unknown",
+                "started_at": record.get("started_at"),
+                "completed_at": record.get("completed_at"),
+                "duration_ms": record.get("duration_ms"),
+            }
+            for record in failed_records
+        ]
 
         return report

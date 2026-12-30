@@ -262,3 +262,71 @@ async def test_async_profiler_with_actual_session_service(session_service_db):
 
         if persisted_result is not None and not cleanup_completed:
             async_profiler_module.cleanup_session(str(session.id))
+
+
+@pytest.mark.asyncio
+async def test_async_profiler_persists_task_failure_analysis(session_service_db):
+    registry = ProfilerRegistry()
+    registry.register("async", async_profiler_module)
+    service = SessionService(registry)
+
+    session = ProfilingSession(
+        project_name="Async Failure Analysis Test",
+        profiling_type="async",
+        status="pending",
+    )
+
+    session_service_db.add(session)
+    session_service_db.commit()
+    session_service_db.refresh(session)
+
+    try:
+        await service.start_session(
+            session_service_db,
+            session.id,
+            config={
+                "event_loop_interval": 0.001,
+                "event_loop_samples": 1,
+            },
+        )
+
+        async def failing_work():
+            raise ValueError("Intentional integration-test failure")
+
+        task = asyncio.create_task(
+            failing_work(),
+            name="failure_analysis_task",
+        )
+
+        async_profiler_module.register_task(str(session.id), task)
+
+        with pytest.raises(ValueError):
+            await task
+
+        await asyncio.sleep(0)
+
+        completed = await service.stop_session(
+            session_service_db,
+            session.id,
+        )
+
+        assert completed.status == "completed"
+
+        persisted_result = session_service_db.query(
+            ProfilingResult
+        ).filter_by(session_id=session.id).first()
+
+        assert persisted_result is not None
+        assert persisted_result.metrics["failure_count"] == 1
+        assert persisted_result.metrics["failure_rate_percent"] == 100.0
+        assert persisted_result.metrics["failure_types"] == {
+            "ValueError": 1
+        }
+        assert persisted_result.metrics["failed_task_details"][0][
+            "task_name"
+        ] == "failure_analysis_task"
+
+    finally:
+        state = async_profiler_module._sessions.get(str(session.id))
+        if state is not None and state["status"] != "running":
+            async_profiler_module.cleanup_session(str(session.id))

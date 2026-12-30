@@ -137,3 +137,77 @@ def test_invalid_slow_task_threshold_values(sample_records, threshold):
             FakeTracker(sample_records),
             slow_task_threshold_ms=threshold,
         )
+
+
+def test_report_analyzes_task_failures():
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "task_one",
+            "session_id": "session_a",
+            "status": "failed",
+            "error": "ValueError",
+            "started_at": "2026-12-30T10:00:00+00:00",
+            "completed_at": "2026-12-30T10:00:01+00:00",
+            "duration_ms": 1000.0,
+        },
+        {
+            "task_id": "2",
+            "task_name": "task_two",
+            "session_id": "session_a",
+            "status": "failed",
+            "error": "ValueError",
+            "started_at": "2026-12-30T10:01:00+00:00",
+            "completed_at": "2026-12-30T10:01:02+00:00",
+            "duration_ms": 2000.0,
+        },
+        {
+            "task_id": "3",
+            "task_name": "task_three",
+            "session_id": "session_a",
+            "status": "completed",
+            "error": None,
+            "duration_ms": 500.0,
+        },
+        {
+            "task_id": "4",
+            "task_name": "task_four",
+            "session_id": "session_a",
+            "status": "failed",
+            "error": "RuntimeError",
+            "duration_ms": 300.0,
+        },
+    ]
+
+    analyzer = AsyncAnalyzer(FakeTracker(records))
+    report = analyzer.generate_report()
+
+    assert report["failure_count"] == 3
+    assert report["failure_rate_percent"] == 75.0
+    assert report["failure_types"] == {
+        "ValueError": 2,
+        "RuntimeError": 1,
+    }
+    assert len(report["failed_task_details"]) == 3
+    assert report["failed_task_details"][0]["task_name"] == "task_one"
+
+
+def test_failure_analysis_filters_by_session(sample_records):
+    analyzer = AsyncAnalyzer(FakeTracker(sample_records))
+
+    report = analyzer.generate_report(session_id="session_b")
+
+    assert report["failure_count"] == 1
+    assert report["failure_rate_percent"] == 50.0
+    assert report["failure_types"] == {"Unknown": 1}
+
+
+def test_empty_report_has_zero_failure_rate():
+    analyzer = AsyncAnalyzer(FakeTracker([]))
+
+    report = analyzer.generate_report()
+
+    assert report["failure_count"] == 0
+    assert report["failure_rate_percent"] == 0.0
+    assert report["failure_types"] == {}
+    assert report["failed_task_details"] == []
