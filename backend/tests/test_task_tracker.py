@@ -286,3 +286,71 @@ async def test_clear_removes_task_history():
 
     assert tracker.get_task(task_id) is None
     assert tracker.get_all_tasks() == []
+
+@pytest.mark.asyncio
+async def test_task_retry_tracking():
+    tracker = TaskTracker()
+
+    async def sample_task():
+        await asyncio.sleep(0.05)
+
+    task = asyncio.create_task(sample_task(), name="retry_task")
+    task_id = tracker.register_task(task)
+
+    assert tracker.record_retry(task_id, reason="Temporary network error") is True
+    assert tracker.record_retry(task_id, reason="Service unavailable") is True
+
+    record = tracker.get_task(task_id)
+
+    assert record["retry_count"] == 2
+    assert len(record["retry_history"]) == 2
+    assert record["retry_history"][0]["attempt"] == 1
+    assert record["retry_history"][0]["reason"] == "Temporary network error"
+    assert record["retry_history"][1]["attempt"] == 2
+    assert all(item["timestamp"] for item in record["retry_history"])
+
+    await task
+    await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_retry_tracking_rejects_unknown_and_terminal_tasks():
+    tracker = TaskTracker()
+
+    async def sample_task():
+        return "done"
+
+    task = asyncio.create_task(sample_task())
+    task_id = tracker.register_task(task)
+
+    assert tracker.record_retry("unknown-task") is False
+
+    await task
+    await asyncio.sleep(0)
+
+    assert tracker.record_retry(task_id) is False
+
+
+@pytest.mark.asyncio
+async def test_retry_history_is_protected_from_external_modification():
+    tracker = TaskTracker()
+
+    async def sample_task():
+        await asyncio.sleep(0.05)
+
+    task = asyncio.create_task(sample_task())
+    task_id = tracker.register_task(task)
+
+    tracker.record_retry(task_id, reason="Temporary error")
+
+    record = tracker.get_task(task_id)
+    record["retry_history"][0]["reason"] = "corrupted"
+    record["retry_history"].clear()
+
+    original = tracker.get_task(task_id)
+
+    assert original["retry_count"] == 1
+    assert original["retry_history"][0]["reason"] == "Temporary error"
+
+    await task
+    await asyncio.sleep(0)

@@ -21,6 +21,9 @@ class TaskTracker:
         copied["status_history"] = [
             dict(item) for item in record["status_history"]
         ]
+        copied["retry_history"] = [
+            dict(item) for item in record["retry_history"]
+        ]
         return copied
 
     def _update_status(self, record, status):
@@ -72,6 +75,8 @@ class TaskTracker:
                 "completed_at": None,
                 "duration_ms": None,
                 "error": None,
+                "retry_count": 0,
+                "retry_history": [],
                 "status_history": [
                     {
                         "status": "running",
@@ -88,6 +93,27 @@ class TaskTracker:
         )
 
         return task_id
+
+    def record_retry(self, task_id, reason=None):
+        """Record a retry attempt for an active task."""
+        entry = self._tasks.get(task_id)
+
+        if entry is None:
+            return False
+
+        record = entry["record"]
+
+        if record["status"] not in ("running", "waiting"):
+            return False
+
+        record["retry_count"] += 1
+        record["retry_history"].append({
+            "attempt": record["retry_count"],
+            "timestamp": self._timestamp(),
+            "reason": reason,
+        })
+
+        return True
 
     def mark_waiting(self, task_id):
         entry = self._tasks.get(task_id)

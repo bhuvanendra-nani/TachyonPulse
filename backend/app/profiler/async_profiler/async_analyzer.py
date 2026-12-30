@@ -117,6 +117,10 @@ class AsyncAnalyzer:
             "cancellation_count": 0,
             "cancellation_rate_percent": 0.0,
             "cancelled_task_details": [],
+            "total_retry_count": 0,
+            "retried_task_count": 0,
+            "retry_rate_percent": 0.0,
+            "retried_task_details": [],
             "average_duration_ms": None,
             "min_duration_ms": None,
             "median_duration_ms": None,
@@ -230,6 +234,43 @@ class AsyncAnalyzer:
                 "duration_ms": record.get("duration_ms"),
             }
             for record in cancelled_records
+        ]
+
+        retried_records = []
+        total_retry_count = 0
+
+        for record in records:
+            retry_count = record.get("retry_count", 0)
+
+            if (
+                isinstance(retry_count, int)
+                and not isinstance(retry_count, bool)
+                and retry_count > 0
+            ):
+                retried_records.append(record)
+                total_retry_count += retry_count
+
+        report["total_retry_count"] = total_retry_count
+        report["retried_task_count"] = len(retried_records)
+
+        if records:
+            report["retry_rate_percent"] = round(
+                len(retried_records) / len(records) * 100,
+                2,
+            )
+
+        report["retried_task_details"] = [
+            {
+                "task_id": record.get("task_id"),
+                "task_name": record.get("task_name"),
+                "retry_count": record.get("retry_count"),
+                "retry_history": [
+                    dict(item)
+                    for item in record.get("retry_history", [])
+                    if isinstance(item, dict)
+                ],
+            }
+            for record in retried_records
         ]
 
         failed_records = [

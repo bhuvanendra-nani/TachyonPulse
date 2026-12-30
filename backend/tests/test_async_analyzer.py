@@ -540,3 +540,67 @@ def test_cancellation_rate_is_zero_without_cancelled_tasks():
     assert report["cancellation_count"] == 0
     assert report["cancellation_rate_percent"] == 0.0
     assert report["cancelled_task_details"] == []
+
+def test_report_calculates_retry_metrics_and_details():
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "task_one",
+            "retry_count": 2,
+            "retry_history": [
+                {"attempt": 1, "timestamp": "2026-12-30T10:00:00+00:00", "reason": "Network error"},
+                {"attempt": 2, "timestamp": "2026-12-30T10:01:00+00:00", "reason": "Timeout"},
+            ],
+        },
+        {
+            "task_id": "2",
+            "task_name": "task_two",
+            "retry_count": 1,
+            "retry_history": [
+                {"attempt": 1, "timestamp": "2026-12-30T10:02:00+00:00", "reason": "Temporary error"},
+            ],
+        },
+        {
+            "task_id": "3",
+            "task_name": "task_three",
+            "retry_count": 0,
+            "retry_history": [],
+        },
+        {
+            "task_id": "4",
+            "task_name": "task_four",
+        },
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["total_retry_count"] == 3
+    assert report["retried_task_count"] == 2
+    assert report["retry_rate_percent"] == 50.0
+    assert len(report["retried_task_details"]) == 2
+    assert report["retried_task_details"][0]["task_name"] == "task_one"
+    assert report["retried_task_details"][0]["retry_count"] == 2
+    assert len(report["retried_task_details"][0]["retry_history"]) == 2
+
+
+def test_empty_report_has_zero_retry_metrics():
+    report = AsyncAnalyzer(FakeTracker([])).generate_report()
+
+    assert report["total_retry_count"] == 0
+    assert report["retried_task_count"] == 0
+    assert report["retry_rate_percent"] == 0.0
+    assert report["retried_task_details"] == []
+
+
+def test_retry_rate_is_zero_without_retried_tasks():
+    records = [
+        {"task_id": "1", "task_name": "task_one", "retry_count": 0},
+        {"task_id": "2", "task_name": "task_two"},
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["total_retry_count"] == 0
+    assert report["retried_task_count"] == 0
+    assert report["retry_rate_percent"] == 0.0
+    assert report["retried_task_details"] == []
