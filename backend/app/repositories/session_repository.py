@@ -11,6 +11,7 @@ def create_session(db: Session, session_data: SessionCreate):
     new_session = ProfilingSession(
         project_name=session_data.project_name,
         profiling_type=session_data.profiling_type,
+        project_path=session_data.project_path,
         status="pending"
     )
 
