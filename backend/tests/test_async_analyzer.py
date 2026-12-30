@@ -211,3 +211,142 @@ def test_empty_report_has_zero_failure_rate():
     assert report["failure_rate_percent"] == 0.0
     assert report["failure_types"] == {}
     assert report["failed_task_details"] == []
+
+
+def test_report_detects_completed_task_timeout():
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "slow_completed_task",
+            "session_id": "session_a",
+            "status": "completed",
+            "duration_ms": 6000.0,
+        },
+        {
+            "task_id": "2",
+            "task_name": "normal_task",
+            "session_id": "session_a",
+            "status": "completed",
+            "duration_ms": 2000.0,
+        },
+    ]
+
+    analyzer = AsyncAnalyzer(
+        FakeTracker(records),
+        timeout_threshold_ms=5000,
+    )
+
+    report = analyzer.generate_report()
+
+    assert report["timeout_count"] == 1
+    assert report["timeout_rate_percent"] == 50.0
+    assert report["timed_out_tasks"][0]["task_name"] == "slow_completed_task"
+    assert report["timed_out_tasks"][0]["elapsed_ms"] == 6000.0
+
+
+def test_report_detects_running_task_timeout():
+    from datetime import datetime, timedelta, timezone
+
+    started_at = (
+        datetime.now(timezone.utc) - timedelta(seconds=10)
+    ).isoformat()
+
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "long_running_task",
+            "session_id": "session_a",
+            "status": "running",
+            "started_at": started_at,
+            "duration_ms": None,
+        },
+    ]
+
+    analyzer = AsyncAnalyzer(
+        FakeTracker(records),
+        timeout_threshold_ms=5000,
+    )
+
+    report = analyzer.generate_report()
+
+    assert report["timeout_count"] == 1
+    assert report["timed_out_tasks"][0]["status"] == "running"
+    assert report["timed_out_tasks"][0]["elapsed_ms"] >= 10000
+
+
+def test_timeout_analysis_excludes_cancelled_tasks():
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "cancelled_task",
+            "session_id": "session_a",
+            "status": "cancelled",
+            "duration_ms": 10000.0,
+        },
+    ]
+
+    analyzer = AsyncAnalyzer(
+        FakeTracker(records),
+        timeout_threshold_ms=5000,
+    )
+
+    report = analyzer.generate_report()
+
+    assert report["timeout_count"] == 0
+    assert report["timeout_rate_percent"] == 0.0
+    assert report["timed_out_tasks"] == []
+
+
+def test_timeout_analysis_filters_by_session():
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "session_a_task",
+            "session_id": "session_a",
+            "status": "completed",
+            "duration_ms": 7000.0,
+        },
+        {
+            "task_id": "2",
+            "task_name": "session_b_task",
+            "session_id": "session_b",
+            "status": "completed",
+            "duration_ms": 8000.0,
+        },
+    ]
+
+    analyzer = AsyncAnalyzer(
+        FakeTracker(records),
+        timeout_threshold_ms=5000,
+    )
+
+    report = analyzer.generate_report(session_id="session_a")
+
+    assert report["total_tasks"] == 1
+    assert report["timeout_count"] == 1
+    assert report["timed_out_tasks"][0]["task_name"] == "session_a_task"
+
+
+@pytest.mark.parametrize(
+    "threshold",
+    [0, -1, float("nan"), float("inf"), float("-inf"), True, "5000"],
+)
+def test_invalid_timeout_threshold_values(sample_records, threshold):
+    with pytest.raises(ValueError):
+        AsyncAnalyzer(
+            FakeTracker(sample_records),
+            timeout_threshold_ms=threshold,
+        )
+
+
+def test_empty_report_has_zero_timeout_rate():
+    analyzer = AsyncAnalyzer(
+        FakeTracker([]),
+        timeout_threshold_ms=5000,
+    )
+
+    report = analyzer.generate_report()
+
+    assert report["timeout_count"] == 0
+    assert report["timeout_rate_percent"] == 0.0
+    assert report["timed_out_tasks"] == []

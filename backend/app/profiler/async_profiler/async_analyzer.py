@@ -2,12 +2,18 @@
 
 import math
 from collections import Counter
+from datetime import datetime, timezone
 
 
 class AsyncAnalyzer:
     """Summarize task lifecycle, execution duration, and failures."""
 
-    def __init__(self, tracker, slow_task_threshold_ms=1000):
+    def __init__(
+        self,
+        tracker,
+        slow_task_threshold_ms=1000,
+        timeout_threshold_ms=5000,
+    ):
         if (
             not isinstance(slow_task_threshold_ms, (int, float))
             or isinstance(slow_task_threshold_ms, bool)
@@ -18,11 +24,57 @@ class AsyncAnalyzer:
                 "slow_task_threshold_ms must be a finite non-negative number"
             )
 
+        if (
+            not isinstance(timeout_threshold_ms, (int, float))
+            or isinstance(timeout_threshold_ms, bool)
+            or not math.isfinite(timeout_threshold_ms)
+            or timeout_threshold_ms <= 0
+        ):
+            raise ValueError(
+                "timeout_threshold_ms must be a finite positive number"
+            )
+
         self.tracker = tracker
         self.slow_task_threshold_ms = slow_task_threshold_ms
+        self.timeout_threshold_ms = timeout_threshold_ms
+
+    @staticmethod
+    def _elapsed_time_ms(record, current_time):
+        """Return a task's elapsed time when it can be determined."""
+        duration = record.get("duration_ms")
+
+        if (
+            isinstance(duration, (int, float))
+            and not isinstance(duration, bool)
+            and math.isfinite(duration)
+            and duration >= 0
+        ):
+            return duration
+
+        started_at = record.get("started_at")
+
+        if not isinstance(started_at, str):
+            return None
+
+        try:
+            start_time = datetime.fromisoformat(
+                started_at.replace("Z", "+00:00")
+            )
+
+            if start_time.tzinfo is None:
+                start_time = start_time.replace(tzinfo=timezone.utc)
+
+            elapsed = (current_time - start_time).total_seconds() * 1000
+
+            if elapsed < 0 or not math.isfinite(elapsed):
+                return None
+
+            return elapsed
+        except (ValueError, TypeError, OverflowError):
+            return None
 
     def generate_report(self, session_id=None, event_loop_metrics=None):
-        """Generate a performance and failure report."""
+        """Generate a performance, failure, and timeout report."""
         records = self.tracker.get_all_tasks()
 
         if session_id is not None:
@@ -49,6 +101,10 @@ class AsyncAnalyzer:
             "failure_rate_percent": 0.0,
             "failure_types": {},
             "failed_task_details": [],
+            "timeout_threshold_ms": self.timeout_threshold_ms,
+            "timeout_count": 0,
+            "timeout_rate_percent": 0.0,
+            "timed_out_tasks": [],
             "event_loop_delay": event_loop_metrics,
         }
 
@@ -113,5 +169,41 @@ class AsyncAnalyzer:
             }
             for record in failed_records
         ]
+
+        current_time = datetime.now(timezone.utc)
+        timed_out_tasks = []
+
+        for record in records:
+            if record.get("status") == "cancelled":
+                continue
+
+            elapsed_ms = self._elapsed_time_ms(record, current_time)
+
+            if (
+                elapsed_ms is not None
+                and elapsed_ms >= self.timeout_threshold_ms
+            ):
+                timed_out_tasks.append({
+                    "task_id": record.get("task_id"),
+                    "task_name": record.get("task_name"),
+                    "status": record.get("status"),
+                    "elapsed_ms": round(elapsed_ms, 3),
+                    "timeout_threshold_ms": self.timeout_threshold_ms,
+                })
+
+        report["timeout_count"] = len(timed_out_tasks)
+
+        eligible_tasks = sum(
+            1 for record in records
+            if record.get("status") != "cancelled"
+        )
+
+        if eligible_tasks:
+            report["timeout_rate_percent"] = round(
+                len(timed_out_tasks) / eligible_tasks * 100,
+                2,
+            )
+
+        report["timed_out_tasks"] = timed_out_tasks
 
         return report
