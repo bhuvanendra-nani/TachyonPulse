@@ -273,3 +273,76 @@ def test_real_function_profiler_api_lifecycle(client):
     assert result["status"] == "completed"
     assert result["metrics"]["total_functions"] > 0
     assert result["metrics"]["total_calls"] > 0
+from pathlib import Path
+import time
+
+from app.profiler.runtime import runtime_manager
+
+
+def test_external_function_profiler_api_lifecycle(client, tmp_path):
+    script = tmp_path / "external_app.py"
+    script.write_text(
+        """
+import time
+
+def calculate():
+    return sum(number * number for number in range(10000))
+
+def main():
+    while True:
+        calculate()
+        time.sleep(0.05)
+
+if __name__ == "__main__":
+    main()
+""",
+        encoding="utf-8"
+    )
+
+    profiler_registry.register("function", FunctionProfiler())
+
+    create_response = client.post(
+        "/api/sessions",
+        json={
+            "project_name": "External Application Integration",
+            "profiling_type": "function",
+            "project_path": str(script)
+        }
+    )
+    assert create_response.status_code == 200, create_response.text
+    session_id = create_response.json()["id"]
+
+    try:
+        start_response = client.post(
+            f"/api/sessions/{session_id}/start",
+            json={"config": {}}
+        )
+        assert start_response.status_code == 200, start_response.text
+
+        time.sleep(1)
+
+        stop_response = client.post(
+            f"/api/sessions/{session_id}/stop"
+        )
+        assert stop_response.status_code == 200, stop_response.text
+        assert stop_response.json()["status"] == "completed"
+
+        results_response = client.get(
+            f"/api/sessions/{session_id}/results"
+        )
+        assert results_response.status_code == 200
+
+        results = results_response.json()
+        assert len(results) == 1
+
+        metrics = results[0]["metrics"]
+        assert metrics["total_functions"] > 0
+        assert metrics["total_calls"] > 0
+        assert any(
+            "calculate" in item["function_name"]
+            for item in metrics["functions"]
+        )
+    finally:
+        process = runtime_manager.processes.get(session_id)
+        if process and process.poll() is None:
+            runtime_manager.stop_profiled_process(session_id)

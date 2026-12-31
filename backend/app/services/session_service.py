@@ -24,8 +24,9 @@ class ProfilerUnavailableError(Exception):
 
 class SessionService:
 
-    def __init__(self, registry: ProfilerRegistry):
+    def __init__(self, registry: ProfilerRegistry, runtime_manager=None):
         self.registry = registry
+        self.runtime_manager = runtime_manager
 
     def _get_profiler(self, profiler_type: str):
         try:
@@ -56,7 +57,23 @@ class SessionService:
         profiler = self._get_profiler(session.profiling_type)
 
         try:
-            profiler.start_profiling(session_id, config or {})
+            if (
+                session.profiling_type == "function"
+                and session.project_path
+                and self.runtime_manager is not None
+            ):
+                launch_config = config or {}
+                process_args = launch_config.get("args", [])
+                if not isinstance(process_args, list):
+                    raise ValueError("Function profiler args must be a list")
+
+                self.runtime_manager.launch_profiled_process(
+                    session_id,
+                    session.project_path,
+                    process_args
+                )
+            else:
+                profiler.start_profiling(session_id, config or {})
 
             return session_repository.update_session_status(
                 db, session_id, "running"
@@ -86,12 +103,27 @@ class SessionService:
         profiler = self._get_profiler(session.profiling_type)
 
         try:
-            stop_result = profiler.stop_profiling(session_id)
+            external_function_session = (
+                session.profiling_type == "function"
+                and session.project_path
+                and self.runtime_manager is not None
+                and session_id in self.runtime_manager.profile_paths
+            )
 
-            if inspect.isawaitable(stop_result):
-                await stop_result
+            if external_function_session:
+                self.runtime_manager.stop_profiled_process(session_id)
+                profiler_result = profiler.analyze_profile_file(
+                    session_id,
+                    self.runtime_manager.get_profile_path(session_id),
+                    self.runtime_manager.get_profile_duration_ms(session_id)
+                )
+            else:
+                stop_result = profiler.stop_profiling(session_id)
 
-            profiler_result = profiler.get_results(session_id)
+                if inspect.isawaitable(stop_result):
+                    await stop_result
+
+                profiler_result = profiler.get_results(session_id)
 
             if profiler_result.get("status") != "completed":
                 raise RuntimeError("Profiler did not complete successfully")

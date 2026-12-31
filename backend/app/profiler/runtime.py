@@ -23,6 +23,6 @@ profiler_registry.register(
 
 profiler_registry.register("async", AsyncProfilerAdapter())
 
-session_service = SessionService(profiler_registry)
-
 runtime_manager = RuntimeManager()
+
+session_service = SessionService(profiler_registry, runtime_manager)

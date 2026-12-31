@@ -1,3 +1,4 @@
+from pathlib import Path
 
 import cProfile
 import pstats
@@ -112,6 +113,69 @@ class FunctionProfiler:
             finally:
                 self._active_threads.pop(thread_id, None)
 
+    def analyze_profile_file(
+        self,
+        session_id: int,
+        profile_path: str | Path,
+        duration_ms: float,
+        config: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        profile_file = Path(profile_path)
+
+        if not profile_file.is_file():
+            raise FileNotFoundError(
+                f"Profile output not found: {profile_file}"
+            )
+
+        stats = pstats.Stats(str(profile_file))
+        functions = []
+
+        for (filename, line_number, function_name), values in stats.stats.items():
+            primitive_calls, total_calls, self_time, cumulative_time, _ = values
+
+            functions.append({
+                "function_name": function_name,
+                "filename": filename,
+                "line_number": line_number,
+                "primitive_calls": primitive_calls,
+                "call_count": total_calls,
+                "self_time_seconds": round(self_time, 6),
+                "total_time_seconds": round(cumulative_time, 6),
+                "average_time_ms": round(
+                    cumulative_time / total_calls * 1000, 6
+                ) if total_calls else 0,
+            })
+
+        functions.sort(
+            key=lambda item: item["total_time_seconds"],
+            reverse=True
+        )
+
+        threshold_ms = float(
+            (config or {}).get("slow_function_threshold_ms", 100)
+        )
+        slow_functions = [
+            function for function in functions
+            if function["total_time_seconds"] * 1000 >= threshold_ms
+        ]
+
+        return {
+            "session_id": session_id,
+            "profiler_type": "function",
+            "status": "completed",
+            "duration_ms": round(float(duration_ms), 3),
+            "metrics": {
+                "total_functions": len(functions),
+                "total_calls": sum(
+                    function["call_count"] for function in functions
+                ),
+                "slow_function_count": len(slow_functions),
+                "slow_function_threshold_ms": threshold_ms,
+                "functions": functions,
+                "slow_functions": slow_functions,
+            },
+        }
+
     def get_results(self, session_id: int) -> dict[str, Any]:
         with self._lock:
             state = self._sessions.get(session_id)
@@ -149,4 +213,3 @@ class FunctionProfiler:
                     "slow_functions": slow_functions,
                 },
             }
-
