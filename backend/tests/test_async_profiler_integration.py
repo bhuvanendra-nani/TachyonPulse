@@ -1,9 +1,10 @@
 import asyncio
+
 import pytest
 
-from backend.app.profiler.async_profiler.task_tracker import TaskTracker
-from backend.app.profiler.async_profiler.async_collector import AsyncCollector
 from backend.app.profiler.async_profiler.async_analyzer import AsyncAnalyzer
+from backend.app.profiler.async_profiler.async_collector import AsyncCollector
+from backend.app.profiler.async_profiler.task_tracker import TaskTracker
 
 
 @pytest.mark.asyncio
@@ -136,7 +137,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 
@@ -149,11 +150,11 @@ test_connection = types.ModuleType("app.database.connection")
 test_connection.Base = IntegrationBase
 sys.modules["app.database.connection"] = test_connection
 
-from app.models.session import ProfilingSession
+import app.profiler.async_profiler.async_profiler as async_profiler_module
 from app.models.profiling_result import ProfilingResult
+from app.models.session import ProfilingSession
 from app.profiler.registry import ProfilerRegistry
 from app.services.session_service import SessionService
-import app.profiler.async_profiler.async_profiler as async_profiler_module
 
 
 @pytest.fixture

@@ -1,4 +1,6 @@
-﻿import pytest
+﻿from datetime import UTC
+
+import pytest
 
 from backend.app.profiler.async_profiler.async_analyzer import AsyncAnalyzer
 
@@ -245,10 +247,10 @@ def test_report_detects_completed_task_timeout():
 
 
 def test_report_detects_running_task_timeout():
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     started_at = (
-        datetime.now(timezone.utc) - timedelta(seconds=10)
+        datetime.now(UTC) - timedelta(seconds=10)
     ).isoformat()
 
     records = [
@@ -604,3 +606,59 @@ def test_retry_rate_is_zero_without_retried_tasks():
     assert report["retried_task_count"] == 0
     assert report["retry_rate_percent"] == 0.0
     assert report["retried_task_details"] == []
+
+def test_report_calculates_dependency_metrics_and_details():
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "task_one",
+            "dependency_ids": ["2", "3"],
+        },
+        {
+            "task_id": "2",
+            "task_name": "task_two",
+            "dependency_ids": ["3"],
+        },
+        {
+            "task_id": "3",
+            "task_name": "task_three",
+            "dependency_ids": [],
+        },
+        {
+            "task_id": "4",
+            "task_name": "task_four",
+        },
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["total_dependency_count"] == 3
+    assert report["tasks_with_dependencies"] == 2
+    assert report["dependency_rate_percent"] == 50.0
+    assert len(report["dependency_details"]) == 2
+    assert report["dependency_details"][0]["task_id"] == "1"
+    assert report["dependency_details"][0]["dependency_count"] == 2
+    assert report["dependency_details"][0]["dependency_ids"] == ["2", "3"]
+
+
+def test_empty_report_has_zero_dependency_metrics():
+    report = AsyncAnalyzer(FakeTracker([])).generate_report()
+
+    assert report["total_dependency_count"] == 0
+    assert report["tasks_with_dependencies"] == 0
+    assert report["dependency_rate_percent"] == 0.0
+    assert report["dependency_details"] == []
+
+
+def test_dependency_metrics_are_zero_without_dependencies():
+    records = [
+        {"task_id": "1", "task_name": "task_one", "dependency_ids": []},
+        {"task_id": "2", "task_name": "task_two"},
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["total_dependency_count"] == 0
+    assert report["tasks_with_dependencies"] == 0
+    assert report["dependency_rate_percent"] == 0.0
+    assert report["dependency_details"] == []

@@ -1,13 +1,12 @@
 import asyncio
-
-import uuid
 import time
+import uuid
 
 import pytest
 
 from backend.app.profiler.async_profiler import (
-    TaskTracker,
     AsyncCollector,
+    TaskTracker,
 )
 
 

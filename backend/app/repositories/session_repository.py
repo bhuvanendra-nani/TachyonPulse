@@ -1,5 +1,5 @@
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -46,7 +46,7 @@ def update_session_status(
     session.status = status
 
     if status in ("completed", "failed"):
-        session.ended_at = datetime.now(timezone.utc).replace(
+        session.ended_at = datetime.now(UTC).replace(
             tzinfo=None
         )
 

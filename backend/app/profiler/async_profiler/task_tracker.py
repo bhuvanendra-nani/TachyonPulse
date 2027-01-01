@@ -1,7 +1,7 @@
 import asyncio
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 class TaskTracker:
@@ -13,7 +13,7 @@ class TaskTracker:
 
     @staticmethod
     def _timestamp():
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(UTC).isoformat()
 
     @staticmethod
     def _copy_record(record):
@@ -24,6 +24,7 @@ class TaskTracker:
         copied["retry_history"] = [
             dict(item) for item in record["retry_history"]
         ]
+        copied["dependency_ids"] = list(record["dependency_ids"])
         return copied
 
     def _update_status(self, record, status):
@@ -77,6 +78,7 @@ class TaskTracker:
                 "error": None,
                 "retry_count": 0,
                 "retry_history": [],
+                "dependency_ids": [],
                 "status_history": [
                     {
                         "status": "running",
@@ -113,6 +115,44 @@ class TaskTracker:
             "reason": reason,
         })
 
+        return True
+
+    def add_dependency(self, task_id, depends_on_task_id):
+        """Add a dependency while preventing invalid and circular links."""
+        if (
+            task_id == depends_on_task_id
+            or task_id not in self._tasks
+            or depends_on_task_id not in self._tasks
+        ):
+            return False
+
+        dependencies = self._tasks[task_id]["record"]["dependency_ids"]
+
+        if depends_on_task_id in dependencies:
+            return False
+
+        # Check whether the new relationship would create a cycle.
+        pending = [depends_on_task_id]
+        visited = set()
+
+        while pending:
+            current_id = pending.pop()
+
+            if current_id == task_id:
+                return False
+
+            if current_id in visited:
+                continue
+
+            visited.add(current_id)
+            current_entry = self._tasks.get(current_id)
+
+            if current_entry is not None:
+                pending.extend(
+                    current_entry["record"]["dependency_ids"]
+                )
+
+        dependencies.append(depends_on_task_id)
         return True
 
     def mark_waiting(self, task_id):

@@ -1,23 +1,23 @@
 """Public interface for the asynchronous profiler."""
 
-from .task_tracker import TaskTracker
-from .async_collector import AsyncCollector
 from .async_analyzer import AsyncAnalyzer
+from .async_collector import AsyncCollector
 from .async_profiler import (
-    start_profiling,
-    stop_profiling,
+    cleanup_session,
     get_results,
     register_task,
-    cleanup_session,
+    start_profiling,
+    stop_profiling,
 )
+from .task_tracker import TaskTracker
 
 __all__ = [
-    "TaskTracker",
-    "AsyncCollector",
     "AsyncAnalyzer",
-    "start_profiling",
-    "stop_profiling",
+    "AsyncCollector",
+    "TaskTracker",
+    "cleanup_session",
     "get_results",
     "register_task",
-    "cleanup_session",
+    "start_profiling",
+    "stop_profiling",
 ]

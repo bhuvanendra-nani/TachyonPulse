@@ -1,4 +1,5 @@
 ﻿import asyncio
+
 import pytest
 
 from backend.app.profiler.async_profiler.task_tracker import TaskTracker
@@ -353,4 +354,91 @@ async def test_retry_history_is_protected_from_external_modification():
     assert original["retry_history"][0]["reason"] == "Temporary error"
 
     await task
+    await asyncio.sleep(0)
+
+@pytest.mark.asyncio
+async def test_task_dependency_tracking():
+    tracker = TaskTracker()
+
+    async def sample_task():
+        await asyncio.sleep(0.05)
+
+    task_a = asyncio.create_task(sample_task(), name="task_a")
+    task_b = asyncio.create_task(sample_task(), name="task_b")
+
+    task_a_id = tracker.register_task(task_a)
+    task_b_id = tracker.register_task(task_b)
+
+    assert tracker.add_dependency(task_b_id, task_a_id) is True
+
+    record = tracker.get_task(task_b_id)
+    assert record["dependency_ids"] == [task_a_id]
+
+    await asyncio.gather(task_a, task_b)
+    await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_task_dependency_rejects_invalid_relationships():
+    tracker = TaskTracker()
+
+    async def sample_task():
+        await asyncio.sleep(0.05)
+
+    task = asyncio.create_task(sample_task())
+    task_id = tracker.register_task(task)
+
+    assert tracker.add_dependency("unknown", task_id) is False
+    assert tracker.add_dependency(task_id, "unknown") is False
+    assert tracker.add_dependency(task_id, task_id) is False
+
+    await task
+    await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_task_dependency_rejects_duplicates_and_cycles():
+    tracker = TaskTracker()
+
+    async def sample_task():
+        await asyncio.sleep(0.05)
+
+    tasks = [
+        asyncio.create_task(sample_task())
+        for _ in range(3)
+    ]
+    task_ids = [tracker.register_task(task) for task in tasks]
+
+    first, second, third = task_ids
+
+    assert tracker.add_dependency(second, first) is True
+    assert tracker.add_dependency(second, first) is False
+    assert tracker.add_dependency(third, second) is True
+    assert tracker.add_dependency(first, third) is False
+
+    await asyncio.gather(*tasks)
+    await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_dependency_history_is_protected_from_external_modification():
+    tracker = TaskTracker()
+
+    async def sample_task():
+        await asyncio.sleep(0.05)
+
+    first_task = asyncio.create_task(sample_task())
+    second_task = asyncio.create_task(sample_task())
+
+    first_id = tracker.register_task(first_task)
+    second_id = tracker.register_task(second_task)
+
+    tracker.add_dependency(second_id, first_id)
+
+    record = tracker.get_task(second_id)
+    record["dependency_ids"].clear()
+
+    assert tracker.get_task(second_id)["dependency_ids"] == [first_id]
+
+    await asyncio.gather(first_task, second_task)
     await asyncio.sleep(0)

@@ -1,7 +1,7 @@
 ﻿from backend.app.profiler.async_profiler import (
-    TaskTracker,
-    AsyncCollector,
     AsyncAnalyzer,
+    AsyncCollector,
+    TaskTracker,
 )
 
 

@@ -3,11 +3,11 @@ import asyncio
 import pytest
 
 from backend.app.profiler.async_profiler import (
-    start_profiling,
-    register_task,
-    stop_profiling,
-    get_results,
     cleanup_session,
+    get_results,
+    register_task,
+    start_profiling,
+    stop_profiling,
 )
 
 

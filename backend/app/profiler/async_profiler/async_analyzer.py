@@ -1,9 +1,9 @@
-﻿"""Analyze asyncio task records and generate performance reports."""
+"""Analyze asyncio task records and generate performance reports."""
 
 import math
-from statistics import median
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from statistics import median
 
 
 class AsyncAnalyzer:
@@ -79,11 +79,11 @@ class AsyncAnalyzer:
 
         try:
             start_time = datetime.fromisoformat(
-                started_at.replace("Z", "+00:00")
+                started_at.replace("Z", "+00:00")  # noqa: FURB162
             )
 
             if start_time.tzinfo is None:
-                start_time = start_time.replace(tzinfo=timezone.utc)
+                start_time = start_time.replace(tzinfo=UTC)
 
             elapsed = (current_time - start_time).total_seconds() * 1000
 
@@ -121,6 +121,10 @@ class AsyncAnalyzer:
             "retried_task_count": 0,
             "retry_rate_percent": 0.0,
             "retried_task_details": [],
+            "total_dependency_count": 0,
+            "tasks_with_dependencies": 0,
+            "dependency_rate_percent": 0.0,
+            "dependency_details": [],
             "average_duration_ms": None,
             "min_duration_ms": None,
             "median_duration_ms": None,
@@ -273,6 +277,45 @@ class AsyncAnalyzer:
             for record in retried_records
         ]
 
+        dependency_records = []
+        total_dependency_count = 0
+
+        for record in records:
+            dependency_ids = record.get("dependency_ids", [])
+
+            if not isinstance(dependency_ids, list):
+                continue
+
+            valid_dependency_ids = [
+                dependency_id for dependency_id in dependency_ids
+                if isinstance(dependency_id, str) and dependency_id
+            ]
+
+            if valid_dependency_ids:
+                dependency_records.append(
+                    (record, valid_dependency_ids)
+                )
+                total_dependency_count += len(valid_dependency_ids)
+
+        report["total_dependency_count"] = total_dependency_count
+        report["tasks_with_dependencies"] = len(dependency_records)
+
+        if records:
+            report["dependency_rate_percent"] = round(
+                len(dependency_records) / len(records) * 100,
+                2,
+            )
+
+        report["dependency_details"] = [
+            {
+                "task_id": record.get("task_id"),
+                "task_name": record.get("task_name"),
+                "dependency_ids": list(dependency_ids),
+                "dependency_count": len(dependency_ids),
+            }
+            for record, dependency_ids in dependency_records
+        ]
+
         failed_records = [
             record for record in records
             if record.get("status") == "failed"
@@ -305,7 +348,7 @@ class AsyncAnalyzer:
             for record in failed_records
         ]
 
-        current_time = datetime.now(timezone.utc)
+        current_time = datetime.now(UTC)
         timed_out_tasks = []
 
         for record in records:

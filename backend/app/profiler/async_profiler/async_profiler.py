@@ -2,18 +2,17 @@
 
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from .task_tracker import TaskTracker
-from .async_collector import AsyncCollector
 from .async_analyzer import AsyncAnalyzer
-
+from .async_collector import AsyncCollector
+from .task_tracker import TaskTracker
 
 _sessions = {}
 
 
 def _timestamp():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def start_profiling(session_id, config=None):
@@ -169,7 +168,7 @@ async def stop_profiling(session_id):
         try:
             await state["monitor_task"]
             state["status"] = "completed"
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - record monitor task failures
             state["status"] = "failed"
             state["error"] = type(exc).__name__
 
