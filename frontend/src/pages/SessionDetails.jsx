@@ -23,8 +23,16 @@ import './SessionDetails.css'
 const formatDate = (value) => {
   if (!value) return '—'
 
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
+  const utcValue =
+    typeof value === 'string' && !/(Z|[+-]\d{2}:\d{2})$/i.test(value)
+      ? `${value}Z`
+      : value
+
+  const date = new Date(utcValue)
+
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleString()
 }
 
 const formatBytes = (value) => {
@@ -92,6 +100,7 @@ const findMetric = (metrics, possibleKeys) => {
 
 const getMetricCards = (result) => {
   const metrics = result?.metrics || {}
+  const sessionDuration = result?.duration_ms
   const profilerType = result?.profiler_type
 
   if (profilerType === 'thread_resource') {
@@ -167,11 +176,7 @@ const getMetricCards = (result) => {
       'total_function_calls',
     ])
 
-    const executionTime = findMetric(metrics, [
-      'total_time_ms',
-      'execution_time_ms',
-      'total_execution_time_ms',
-    ])
+    const executionTime = sessionDuration
 
     return [
       { label: 'Function Calls', value: calls ?? '—', icon: Code2 },
@@ -187,14 +192,61 @@ const getMetricCards = (result) => {
 }
 
 
+
 function MetricValue({ metricKey, value }) {
-  if (value === null || value === undefined) return <span>—</span>
+  if (value === null || value === undefined) {
+    return <span>—</span>
+  }
 
   if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return <span>No records</span>
+    }
+
+    // Render function profiler results as a structured table.
+    if (
+      metricKey === 'functions' ||
+      metricKey === 'slow_functions'
+    ) {
+      return (
+        <div className="function-table-wrapper">
+          <table className="function-results-table">
+            <thead>
+              <tr>
+                <th>Function</th>
+                <th>Calls</th>
+                <th>Self Time (s)</th>
+                <th>Total Time (s)</th>
+                <th>Average (ms)</th>
+                <th>Line</th>
+              </tr>
+            </thead>
+            <tbody>
+              {value.map((item, index) => (
+                <tr key={`${item.filename}-${item.line_number}-${index}`}>
+                  <td>
+                    <strong>{item.function_name || 'Unknown'}</strong>
+                    <small>{item.filename}</small>
+                  </td>
+                  <td>{item.call_count?.toLocaleString() ?? '—'}</td>
+                  <td>{item.self_time_seconds?.toFixed(6) ?? '—'}</td>
+                  <td>{item.total_time_seconds?.toFixed(6) ?? '—'}</td>
+                  <td>{item.average_time_ms?.toFixed(3) ?? '—'}</td>
+                  <td>{item.line_number ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+
     return (
       <div className="metric-nested">
-        {value.length === 0 ? 'No records' : value.map((item, index) => (
-          <pre key={index}>{JSON.stringify(item, null, 2)}</pre>
+        {value.map((item, index) => (
+          <pre key={index}>
+            {JSON.stringify(item, null, 2)}
+          </pre>
         ))}
       </div>
     )
@@ -219,6 +271,7 @@ function MetricValue({ metricKey, value }) {
 
   return <span>{formatValue(metricKey, value)}</span>
 }
+
 
 function SessionDetails() {
   const { sessionId } = useParams()

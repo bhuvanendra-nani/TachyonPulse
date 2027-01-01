@@ -1,3 +1,7 @@
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from app.schemas.session import SessionStartRequest
 from app.profiler.runtime import session_service
 
@@ -20,7 +24,60 @@ from app.schemas.session import SessionCreate, SessionResponse
 from app.repositories import session_repository
 
 router = APIRouter()
+@router.post("/scripts/upload")
+async def upload_python_script(file: UploadFile = File(...)):
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="No file selected"
+        )
 
+    if Path(file.filename).suffix.lower() != ".py":
+        raise HTTPException(
+            status_code=400,
+            detail="Only Python (.py) files are supported"
+        )
+
+    upload_directory = Path(__file__).resolve().parents[2] / "uploads"
+    upload_directory.mkdir(parents=True, exist_ok=True)
+
+    stored_filename = f"{uuid4().hex}.py"
+    destination = upload_directory / stored_filename
+
+    max_file_size = 10 * 1024 * 1024
+    total_size = 0
+
+    try:
+        with destination.open("wb") as output:
+            while chunk := await file.read(1024 * 1024):
+                total_size += len(chunk)
+
+                if total_size > max_file_size:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="File size must not exceed 10 MB"
+                    )
+
+                output.write(chunk)
+
+        if total_size == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file is empty"
+            )
+
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+
+    finally:
+        await file.close()
+
+    return {
+        "filename": file.filename,
+        "stored_filename": stored_filename,
+        "project_path": str(destination.resolve())
+    }
 
 @router.get("/health")
 def health_check():

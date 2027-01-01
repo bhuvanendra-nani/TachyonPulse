@@ -60,3 +60,11 @@ reports/*
 *.db
 *.sqlite
 *.sqlite3
+
+# User-uploaded Python scripts
+backend/uploads/
+# Local review and smoke-test artifacts
+async_profiler_review/
+runtime_test/
+backend.zip
+frontend.zip

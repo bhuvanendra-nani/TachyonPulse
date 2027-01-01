@@ -12,6 +12,9 @@ import './App.css'
 import Dashboard from './pages/Dashboard'
 import Sessions from './pages/Sessions'
 import SessionDetails from './pages/SessionDetails'
+import Functions from './pages/Functions'
+import AsyncTasks from './pages/AsyncTasks'
+import Threads from './pages/Threads'
 
 function App() {
   return (
@@ -63,9 +66,9 @@ function App() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/sessions" element={<Sessions />} />
           <Route path="/sessions/:sessionId" element={<SessionDetails />} />
-          <Route path="/functions" element={<div>Function Profiler - Coming Soon</div>} />
-          <Route path="/async" element={<div>Async Profiler - Coming Soon</div>} />
-          <Route path="/threads" element={<div>Thread Profiler - Coming Soon</div>} />
+          <Route path="/functions" element={<Functions />} />
+          <Route path="/async" element={<AsyncTasks />} />
+          <Route path="/threads" element={<Threads />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
@@ -74,4 +77,3 @@ function App() {
 }
 
 export default App
-

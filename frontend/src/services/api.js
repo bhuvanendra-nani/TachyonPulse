@@ -31,8 +31,33 @@ export const createSession = async (sessionData) => {
   const response = await api.post('/sessions', sessionData)
   return response.data
 }
+export const startSession = async (sessionId, config = {}) => {
+  const response = await api.post(`/sessions/${sessionId}/start`, {
+    config
+  })
+  return response.data
+}
+
+export const stopSession = async (sessionId) => {
+  const response = await api.post(`/sessions/${sessionId}/stop`)
+  return response.data
+}
 export const getResults = async () => {
   const response = await api.get('/results')
   return response.data
 }
+
+export const uploadPythonScript = async (file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  const response = await api.post('/scripts/upload', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  })
+
+  return response.data
+}
+
 export default api
