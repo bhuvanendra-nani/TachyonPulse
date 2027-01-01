@@ -90,12 +90,14 @@ class ProfilerResult(TypedDict):
 def _validate_session_id(session_id: Any) -> SessionId:
     """Validate that session_id is a non-bool int or a non-empty string."""
     if isinstance(session_id, bool):
-        raise ValueError("session_id must be an int (not bool) or a non-empty string")
+        raise TypeError("session_id must be an int (not bool) or a non-empty string")
     if isinstance(session_id, int):
         return session_id
-    if isinstance(session_id, str) and session_id.strip():
-        return session_id
-    raise ValueError("session_id must be an int (not bool) or a non-empty string")
+    if isinstance(session_id, str):
+        if session_id.strip():
+            return session_id
+        raise ValueError("session_id must not be empty")
+    raise TypeError("session_id must be an int (not bool) or a non-empty string")
 
 
 def _empty_metrics() -> ResourceMetrics:
@@ -171,7 +173,7 @@ class ResourceCollector:
                 session["cpu_monitor"] = cpu_monitor
                 session["start_perf"] = time.perf_counter()
                 session["status"] = SESSION_STATUS_RUNNING
-            except Exception:
+            except Exception:  # noqa: BLE001
                 session["status"] = SESSION_STATUS_FAILED
                 session["result"] = _build_failed_result(session_id)
 
@@ -217,7 +219,7 @@ class ResourceCollector:
                 session["duration_ms"] = duration_ms
                 session["result"] = result
                 session["status"] = SESSION_STATUS_COMPLETED
-            except Exception:
+            except Exception:  # noqa: BLE001
                 session["duration_ms"] = duration_ms
                 session["result"] = _build_failed_result(session_id, duration_ms)
                 session["status"] = SESSION_STATUS_FAILED

@@ -1,15 +1,13 @@
+# ruff: noqa: B008
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from app.schemas.profiling_result import (
-    ProfilingResultCreate,
-    ProfilingResultResponse
-)
-from app.services import profiling_result_service
 
 from app.database.connection import get_db
-from app.schemas.session import SessionCreate, SessionResponse
 from app.repositories import session_repository
+from app.schemas.profiling_result import ProfilingResultCreate, ProfilingResultResponse
+from app.schemas.session import SessionCreate, SessionResponse
+from app.services import profiling_result_service
 
 router = APIRouter()
 

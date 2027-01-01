@@ -1,10 +1,10 @@
 
 from logging.config import fileConfig
-from app.models.profiling_result import ProfilingResult
-from alembic import context
 
+from alembic import context
 from app.database.connection import Base, engine
-from app.models.session import ProfilingSession
+from app.models.profiling_result import ProfilingResult  # noqa: F401
+from app.models.session import ProfilingSession  # noqa: F401
 
 config = context.config
 

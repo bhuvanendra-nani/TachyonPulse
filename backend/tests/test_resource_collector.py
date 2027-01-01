@@ -153,11 +153,18 @@ def test_int_session_id_matches_pydantic_profiling_result_create_schema() -> Non
     assert validated.duration_ms >= 0
 
 
-@pytest.mark.parametrize("bad_session_id", [True, False, None, "", "   "])
-def test_invalid_session_id_raises_value_error(bad_session_id: object) -> None:
+@pytest.mark.parametrize("bad_session_id", [True, False, None])
+def test_invalid_session_id_type_raises_type_error(bad_session_id: object) -> None:
+    collector = ResourceCollector()
+    with pytest.raises(TypeError):
+        collector.start_profiling(bad_session_id)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_session_id", ["", "   "])
+def test_empty_session_id_raises_value_error(bad_session_id: str) -> None:
     collector = ResourceCollector()
     with pytest.raises(ValueError):
-        collector.start_profiling(bad_session_id)  # type: ignore[arg-type]
+        collector.start_profiling(bad_session_id)
     with pytest.raises(ValueError):
         collector.stop_profiling(bad_session_id)  # type: ignore[arg-type]
     with pytest.raises(ValueError):

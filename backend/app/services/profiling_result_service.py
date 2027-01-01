@@ -1,8 +1,8 @@
 
 from sqlalchemy.orm import Session
 
-from app.schemas.profiling_result import ProfilingResultCreate
 from app.repositories import profiling_result_repository
+from app.schemas.profiling_result import ProfilingResultCreate
 
 
 def save_profiling_result(
