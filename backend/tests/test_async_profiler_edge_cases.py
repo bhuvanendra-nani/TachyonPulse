@@ -3,7 +3,6 @@ import time
 import uuid
 
 import pytest
-
 from backend.app.profiler.async_profiler import (
     AsyncCollector,
     TaskTracker,

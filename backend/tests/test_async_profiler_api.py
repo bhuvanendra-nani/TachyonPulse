@@ -1,7 +1,6 @@
 import asyncio
 
 import pytest
-
 from backend.app.profiler.async_profiler import (
     cleanup_session,
     get_results,

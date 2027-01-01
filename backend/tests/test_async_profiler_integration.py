@@ -1,7 +1,6 @@
 import asyncio
 
 import pytest
-
 from backend.app.profiler.async_profiler.async_analyzer import AsyncAnalyzer
 from backend.app.profiler.async_profiler.async_collector import AsyncCollector
 from backend.app.profiler.async_profiler.task_tracker import TaskTracker
@@ -131,26 +130,16 @@ async def test_sessions_do_not_mix_tasks():
 # Integration with Member 4's actual SessionService and database persistence.
 
 import sys
-import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-
-class IntegrationBase(DeclarativeBase):
-    pass
-
-
-# Prevent the test from initializing Member 4's MySQL connection.
-test_connection = types.ModuleType("app.database.connection")
-test_connection.Base = IntegrationBase
-sys.modules["app.database.connection"] = test_connection
-
 import app.profiler.async_profiler.async_profiler as async_profiler_module
+from app.database.connection import Base
 from app.models.profiling_result import ProfilingResult
 from app.models.session import ProfilingSession
 from app.profiler.registry import ProfilerRegistry
@@ -165,7 +154,7 @@ def session_service_db():
         poolclass=StaticPool,
     )
 
-    IntegrationBase.metadata.create_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
 
     TestingSessionLocal = sessionmaker(bind=engine)
     session = TestingSessionLocal()
@@ -173,7 +162,7 @@ def session_service_db():
     yield session
 
     session.close()
-    IntegrationBase.metadata.drop_all(bind=engine)
+    Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
 

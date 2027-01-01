@@ -1,7 +1,6 @@
 ﻿from datetime import UTC
 
 import pytest
-
 from backend.app.profiler.async_profiler.async_analyzer import AsyncAnalyzer
 
 

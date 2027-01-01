@@ -1,7 +1,6 @@
 ﻿import asyncio
 
 import pytest
-
 from backend.app.profiler.async_profiler.task_tracker import TaskTracker
 
 

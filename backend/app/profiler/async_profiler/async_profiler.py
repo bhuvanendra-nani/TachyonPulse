@@ -168,7 +168,7 @@ async def stop_profiling(session_id):
         try:
             await state["monitor_task"]
             state["status"] = "completed"
-        except Exception as exc:  # noqa: BLE001 - record monitor task failures
+        except Exception as exc:  # noqa: BLE001
             state["status"] = "failed"
             state["error"] = type(exc).__name__
 
