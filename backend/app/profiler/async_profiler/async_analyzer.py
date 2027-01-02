@@ -125,6 +125,13 @@ class AsyncAnalyzer:
             "tasks_with_dependencies": 0,
             "dependency_rate_percent": 0.0,
             "dependency_details": [],
+            "dependency_readiness_counts": {
+                "ready": 0,
+                "waiting": 0,
+                "blocked": 0,
+                "missing": 0,
+            },
+            "dependency_readiness_details": [],
             "average_duration_ms": None,
             "min_duration_ms": None,
             "median_duration_ms": None,
@@ -315,6 +322,66 @@ class AsyncAnalyzer:
             }
             for record, dependency_ids in dependency_records
         ]
+
+        # Analyze whether each task's dependencies are ready.
+        task_lookup = {
+            record.get("task_id"): record
+            for record in records
+            if isinstance(record.get("task_id"), str)
+            and record.get("task_id")
+        }
+
+        readiness_counts = {
+            "ready": 0,
+            "waiting": 0,
+            "blocked": 0,
+            "missing": 0,
+        }
+        readiness_details = []
+
+        for record, dependency_ids in dependency_records:
+            dependency_statuses = []
+
+            for dependency_id in dependency_ids:
+                dependency = task_lookup.get(dependency_id)
+                dependency_statuses.append({
+                    "task_id": dependency_id,
+                    "status": (
+                        dependency.get("status")
+                        if dependency is not None
+                        else "missing"
+                    ),
+                })
+
+            statuses_found = [
+                item["status"] for item in dependency_statuses
+            ]
+
+            if "missing" in statuses_found:
+                readiness = "missing"
+            elif any(
+                status in ("failed", "cancelled")
+                for status in statuses_found
+            ):
+                readiness = "blocked"
+            elif all(
+                status == "completed" for status in statuses_found
+            ):
+                readiness = "ready"
+            else:
+                readiness = "waiting"
+
+            readiness_counts[readiness] += 1
+            readiness_details.append({
+                "task_id": record.get("task_id"),
+                "task_name": record.get("task_name"),
+                "dependency_ids": list(dependency_ids),
+                "dependency_statuses": dependency_statuses,
+                "readiness_status": readiness,
+            })
+
+        report["dependency_readiness_counts"] = readiness_counts
+        report["dependency_readiness_details"] = readiness_details
 
         failed_records = [
             record for record in records
