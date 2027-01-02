@@ -661,3 +661,70 @@ def test_dependency_metrics_are_zero_without_dependencies():
     assert report["tasks_with_dependencies"] == 0
     assert report["dependency_rate_percent"] == 0.0
     assert report["dependency_details"] == []
+
+def test_dependency_readiness_classifies_all_statuses():
+    records = [
+        {"task_id": "1", "task_name": "completed", "status": "completed"},
+        {"task_id": "2", "task_name": "running", "status": "running"},
+        {"task_id": "3", "task_name": "failed", "status": "failed"},
+        {"task_id": "4", "task_name": "cancelled", "status": "cancelled"},
+        {"task_id": "5", "task_name": "ready_task", "status": "waiting",
+         "dependency_ids": ["1"]},
+        {"task_id": "6", "task_name": "waiting_task", "status": "waiting",
+         "dependency_ids": ["2"]},
+        {"task_id": "7", "task_name": "blocked_task", "status": "waiting",
+         "dependency_ids": ["3"]},
+        {"task_id": "8", "task_name": "cancelled_dependency_task",
+         "status": "waiting", "dependency_ids": ["4"]},
+        {"task_id": "9", "task_name": "missing_task", "status": "waiting",
+         "dependency_ids": ["unknown"]},
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["dependency_readiness_counts"] == {
+        "ready": 1, "waiting": 1, "blocked": 2, "missing": 1,
+    }
+
+    details = {
+        item["task_name"]: item["readiness_status"]
+        for item in report["dependency_readiness_details"]
+    }
+
+    assert details["ready_task"] == "ready"
+    assert details["waiting_task"] == "waiting"
+    assert details["blocked_task"] == "blocked"
+    assert details["cancelled_dependency_task"] == "blocked"
+    assert details["missing_task"] == "missing"
+
+
+def test_dependency_readiness_empty_report():
+    report = AsyncAnalyzer(FakeTracker([])).generate_report()
+
+    assert report["dependency_readiness_counts"] == {
+        "ready": 0, "waiting": 0, "blocked": 0, "missing": 0,
+    }
+    assert report["dependency_readiness_details"] == []
+
+
+def test_dependency_readiness_handles_malformed_dependency_ids():
+    records = [
+        {
+            "task_id": "1",
+            "task_name": "malformed_task",
+            "dependency_ids": "invalid",
+        },
+        {
+            "task_id": "2",
+            "task_name": "valid_task",
+            "dependency_ids": ["unknown", "", None],
+        },
+    ]
+
+    report = AsyncAnalyzer(FakeTracker(records)).generate_report()
+
+    assert report["dependency_readiness_counts"]["missing"] == 1
+    assert report["dependency_readiness_details"][0]["dependency_ids"] == [
+        "unknown"
+    ]
+
